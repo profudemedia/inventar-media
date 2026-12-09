@@ -87,6 +87,16 @@ forgotten password is replaced the same way. So no SMTP or email templates are n
   same way. Only the admin can open either.
 - Nothing with history is ever deleted: retire models, set units to `retras`,
   deactivate teachers.
+- Models may have a code prefix (e.g. `SONCAM`); "+ Unități" then numbers new
+  units automatically. Imported codes that are not PREFIX+number leave it empty.
+
+## Importing the equipment list
+
+Echipamente → Import CSV. One row per physical piece, with the columns
+`categorie`, `model`, `cod_inventar` and optionally `serie`, `stare`
+(the screen offers a sample file). Excel: File → Save As → CSV.
+The preview marks rows with problems (missing fields, codes already in the app
+or repeated in the file); only the correct rows are imported, all at once.
 
 ## Running the database tests
 

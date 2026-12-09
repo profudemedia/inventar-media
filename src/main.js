@@ -5,10 +5,11 @@ import { loginView } from './views/login.js';
 import { changePasswordView } from './views/change-password.js';
 import { homeView } from './views/home.js';
 import { teachersView } from './views/teachers.js';
-import { placeholder } from './views/placeholder.js';
 import { borrowView } from './views/borrow.js';
 import { returnView } from './views/return.js';
 import { historyView } from './views/history.js';
+import { equipmentView } from './views/equipment.js';
+import { importView } from './views/import.js';
 
 route('/autentificare', loginView, 'public');
 route('/', homeView);
@@ -16,7 +17,8 @@ route('/parola', changePasswordView);
 route('/imprumut', borrowView);
 route('/returnare', returnView);
 route('/istoric', historyView, 'admin');
-route('/echipamente', placeholder('Echipamente'), 'admin');
+route('/echipamente', equipmentView, 'admin');
+route('/echipamente/import', importView, 'admin');
 route('/profesori', teachersView, 'admin');
 
 window.addEventListener('hashchange', render);

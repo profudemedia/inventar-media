@@ -10,7 +10,6 @@ import { page, backLink } from './layout.js';
 //      each with its Starea la preluare (pre-filled with the unit's last condition).
 //   2. Review: every line, the teacher's name, date and time; one signature.
 //   3. Upload the signature, call borrow_items, show the result.
-// #/imprumut?unitate=SONCAM1 starts with that unit already chosen (QR labels).
 
 const CONDITION_SUGGESTIONS = [
   'bună', 'foarte bună', 'ca nouă', 'zgârieturi minore', 'uzură normală', 'lipsește capacul',
@@ -20,7 +19,7 @@ let lineKey = 0;
 const newLine = () => ({ key: ++lineKey, categoryId: null, modelId: null, slots: [] });
 const newSlot = () => ({ unitId: null, condition: '' });
 
-export async function borrowView({ profile, params }) {
+export async function borrowView({ profile }) {
   const root = h('div', {});
   let catalog;
   try {
@@ -31,14 +30,13 @@ export async function borrowView({ profile, params }) {
   }
 
   const state = { lines: [newLine()], notes: '' };
-  const notice = preselect(catalog, state, params.get('unitate'));
 
   if (catalog.units.length === 0) {
     return page(profile, 'Luare în inventar',
       h('p', { class: 'empty' }, 'Nu este niciun echipament disponibil acum.'), backLink());
   }
 
-  showForm(root, catalog, state, profile, notice);
+  showForm(root, catalog, state, profile);
   return page(profile, 'Luare în inventar', root);
 }
 
@@ -69,25 +67,11 @@ function freeForLine(catalog, state, line, modelId) {
   return catalog.units.filter((u) => u.model_id === modelId && !taken.has(u.id)).length;
 }
 
-function preselect(catalog, state, code) {
-  if (!code) return null;
-  const unit = catalog.units.find((u) => u.inventory_code === code.toUpperCase());
-  if (!unit) return `Unitatea ${code.toUpperCase()} nu este disponibilă acum. Alegeți alt echipament.`;
-  const model = catalog.models.find((m) => m.id === unit.model_id);
-  state.lines = [{
-    key: ++lineKey,
-    categoryId: model.category_id,
-    modelId: model.id,
-    slots: [{ unitId: unit.id, condition: unit.current_condition ?? '' }],
-  }];
-  return null;
-}
-
 // ---------------------------------------------------------------------------
 // Step 1: choosing
 // ---------------------------------------------------------------------------
 
-function showForm(root, catalog, state, profile, notice) {
+function showForm(root, catalog, state, profile) {
   const status = h('p', { class: 'message' });
   const rerender = () => showForm(root, catalog, state, profile);
   const anythingLeft = catalog.units.length > chosenElsewhere(state, null).size;
@@ -112,7 +96,6 @@ function showForm(root, catalog, state, profile, notice) {
   );
 
   root.replaceChildren(
-    notice ? h('p', { class: 'message info', role: 'status' }, notice) : '',
     form,
     h('datalist', { id: 'condition-suggestions' },
       CONDITION_SUGGESTIONS.map((text) => h('option', { value: text }))),
