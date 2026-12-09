@@ -84,6 +84,7 @@ const history = [
     damage_photo_path: null,
     unit: { id: 101, inventory_code: 'SONCAM1', status: 'in_service' }, model: { name: 'Sony FX30', category: camere },
     borrowing: { id: 21, created_at: '2026-12-01T08:00:00Z', signature_path: `${ana.id}/a.png`, notes: null, teacher: ana },
+    return_signature_path: `${ana.id}/retur-a.png`,
     returner: { full_name: 'Ana Popescu' } },
 ];
 let borrowAnswer = null; // set to fake a database refusal
@@ -396,6 +397,7 @@ await check('a teacher changes her own password', async () => {
 });
 
 async function sign() {
+  await page.locator('canvas.signature-canvas').scrollIntoViewIfNeeded();
   const box = await page.locator('canvas.signature-canvas').boundingBox();
   await page.mouse.move(box.x + 30, box.y + 120);
   await page.mouse.down();
@@ -403,6 +405,28 @@ async function sign() {
     await page.mouse.move(box.x + dx, box.y + 100 + dy, { steps: 5 });
   }
   await page.mouse.up();
+}
+// How much of the box the ink covers, as fractions of its width and height.
+// The test signature is a zigzag spanning about half the box's height; a
+// squashed or smeared signature covers much less.
+async function inkSpan() {
+  return page.locator('canvas.signature-canvas').evaluate((c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let top = c.height, bottom = -1, left = c.width, right = -1;
+    for (let y = 0; y < c.height; y++) {
+      for (let x = 0; x < c.width; x++) {
+        if (d[(y * c.width + x) * 4 + 3] > 128) {
+          top = Math.min(top, y); bottom = Math.max(bottom, y);
+          left = Math.min(left, x); right = Math.max(right, x);
+        }
+      }
+    }
+    return bottom < 0 ? { w: 0, h: 0 } : { w: (right - left) / c.width, h: (bottom - top) / c.height };
+  });
+}
+async function expectSignatureIntact(label) {
+  const span = await inkSpan();
+  if (span.h < 0.3 || span.w < 0.5) throw new Error(`${label}: signature damaged (${JSON.stringify(span)})`);
 }
 const optionsOf = (locator) => locator.locator('option').allTextContents();
 
@@ -468,12 +492,7 @@ await check('review shows the teacher, the date and every piece; confirm waits f
   await page.waitForTimeout(200);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(200);
-  const inked = await page.locator('canvas.signature-canvas').evaluate((c) => {
-    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true;
-    return false;
-  });
-  if (!inked) throw new Error('signature wiped by a resize');
+  await expectSignatureIntact('after rotating');
   await page.getByLabel('Observații (opțional)').fill('Pentru filmarea de la serbare');
   await shot('9-borrow-review');
 });
@@ -527,6 +546,10 @@ await check('Returnare lists the items out, grouped by borrowing, nothing ticked
 
 await check('Bifează tot ticks everything; an empty condition is refused', async () => {
   await page.getByRole('button', { name: 'Bifează tot' }).click();
+  if (!(await page.getByRole('button', { name: 'Returnează 3 echipamente' }).isDisabled())) {
+    throw new Error('return enabled before signing');
+  }
+  await sign();
   await page.getByRole('button', { name: 'Returnează 3 echipamente' }).click();
   await expectText('SONCAM1: completați starea la returnare.');
 });
@@ -551,6 +574,13 @@ await check('a defect item needs a description, and takes a photo', async () => 
   }), 'base64');
   await mantre.getByLabel('Fotografie MANTRE2').setInputFiles({ name: 'poza.png', mimeType: 'image/png', buffer: png });
   await mantre.getByRole('img', { name: 'Fotografie MANTRE2' }).waitFor();
+  // Ticking another item redraws the form: the signature must survive.
+  await page.locator('li', { hasText: 'RODAUD1' }).getByRole('checkbox').first().check();
+  await page.locator('li', { hasText: 'RODAUD1' }).getByRole('checkbox').first().uncheck();
+  if (await page.getByRole('button', { name: 'Returnează 2 echipamente' }).isDisabled()) {
+    throw new Error('signature lost when the form was redrawn');
+  }
+  await expectSignatureIntact('after the form was redrawn');
   await mantre.getByText('Schimbă fotografia').waitFor();
   await shot('11-return-form');
 });
@@ -560,11 +590,16 @@ await check('returning uploads a compressed photo, then records both items in on
   returnCalls.length = 0;
   await page.getByRole('button', { name: 'Returnează 2 echipamente' }).click();
   await expectText('Returnare înregistrată');
-  const up = uploads.at(-1);
-  if (uploads.length !== 1 || up.bucket !== 'damage-photos' || !up.path.startsWith(`${people['ana@scoala.test'].id}/`)
+  const up = uploads.find((u) => u.bucket === 'damage-photos');
+  const sig = uploads.find((u) => u.bucket === 'signatures');
+  if (uploads.length !== 2 || !up || !up.path.startsWith(`${people['ana@scoala.test'].id}/`)
       || !up.path.endsWith('-MANTRE2.jpg') || !up.jpeg) {
     throw new Error(`uploads: ${JSON.stringify(uploads)}`);
   }
+  if (!sig || !sig.path.startsWith(`${people['ana@scoala.test'].id}/`) || !sig.path.includes('-retur-') || sig.bytes < 500) {
+    throw new Error(`signature upload: ${JSON.stringify(sig)}`);
+  }
+  if (returnCalls.at(-1).p_signature_path !== sig.path) throw new Error('return_items did not get the signature path');
   const lines = returnCalls.at(-1).p_items;
   const expected = [
     { borrowing_item_id: 1, condition_in: 'bună', damaged: false, return_notes: null, damage_photo_path: null },
@@ -640,6 +675,10 @@ await check('a record opens to show who returned it, the signature and the damag
   for (const img of [sig, photo]) {
     await page.waitForFunction((el) => el.complete && el.naturalWidth > 0, await img.elementHandle());
   }
+  await record.getByText('Returnat de Andrei Admin fără semnătură').waitFor();
+  const ana = page.locator('details.record', { hasText: 'Ana Popescu' }).filter({ hasText: '1 dec. 2026' });
+  await ana.locator('summary').click();
+  await ana.getByRole('img', { name: 'Semnătura la returnare, SONCAM1' }).waitFor();
   await shot('14-history-record');
 });
 

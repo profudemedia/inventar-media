@@ -82,8 +82,14 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
 - Optional "Observații" on the review screen go to borrowings.notes.
 - Excel export is written by src/xlsx.js (no SheetJS: its npm package is
   outdated and has known vulnerabilities).
-- The signature canvas keeps the drawing when its size changes (rotation,
-  scrollbar); a test covers this.
+- The signature pad stores strokes as points relative to the box and redraws
+  them on every resize (rotation, scrollbar, redrawn form); tests check the
+  signature survives with its shape intact.
+- Returns are signed too (2026-12-09, Andrei's request): one signature per
+  return, saved to borrowing_items.return_signature_path for every item returned
+  together. return_items(p_items, p_signature_path) requires it for teachers;
+  the admin's "Marchează returnat" on a teacher's behalf stays unsigned.
+  Istoric shows both signatures.
 - Admin screen "Profesori" (#/profesori): create account with a suggested starting
   password (shown once, for handing over), rename, set a new password,
   deactivate/reactivate. Deactivating also bans the auth user.

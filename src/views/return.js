@@ -2,13 +2,15 @@ import { h, message, formatDate } from '../dom.js';
 import { supabase } from '../supabase.js';
 import { dbErrorMessage } from '../errors.js';
 import { compressPhoto } from '../photos.js';
+import { signaturePad } from '../signature.js';
 import { page, backLink } from './layout.js';
 
 // Returnare: the logged-in person's items that are still out, grouped by
 // borrowing. Tick what you are returning; for each ticked item give the
 // condition, optional notes, an optional photo, and whether it is defect.
-// Photos are compressed and uploaded first, then return_items records
-// everything in one transaction.
+// One signature covers everything returned together. Photos and the
+// signature are uploaded first, then return_items records everything in one
+// transaction.
 
 const CONDITION_SUGGESTIONS = [
   'bună', 'foarte bună', 'ca la preluare', 'zgârieturi minore', 'uzură normală', 'murdar', 'nu funcționează',
@@ -47,7 +49,10 @@ export async function returnView({ profile }) {
     photo: null, // File
   }));
 
-  showForm(root, items, profile);
+  // One pad for the whole screen: the form is redrawn when items are ticked,
+  // and the signature must survive that.
+  const pad = signaturePad();
+  showForm(root, items, profile, pad);
   return page(profile, 'Returnare', root);
 }
 
@@ -64,14 +69,17 @@ function groupByBorrowing(items) {
 // Choosing and describing
 // ---------------------------------------------------------------------------
 
-function showForm(root, items, profile) {
+function showForm(root, items, profile, pad) {
   const status = h('p', { class: 'message' });
   const submit = h('button', { type: 'submit', class: 'button primary' });
+  const redraw = () => showForm(root, items, profile, pad);
+  const selectedCount = items.filter((i) => i.selected).length;
   const updateSubmit = () => {
     const n = items.filter((i) => i.selected).length;
     submit.textContent = n === 0 ? 'Alegeți ce returnați' : `Returnează ${n === 1 ? '1 echipament' : `${n} echipamente`}`;
-    submit.disabled = n === 0;
+    submit.disabled = n === 0 || pad.isEmpty();
   };
+  pad.onChange = updateSubmit;
 
   const allSelected = items.every((i) => i.selected);
   const form = h('form', {
@@ -82,9 +90,10 @@ function showForm(root, items, profile) {
       const chosen = items.filter((i) => i.selected);
       const problem = validate(chosen);
       if (problem) return message(status, problem);
+      if (pad.isEmpty()) return message(status, 'Semnați în chenar înainte de a returna.');
       submit.disabled = true;
       message(status, 'Se salvează…', 'info');
-      const result = await save(profile, chosen, (text) => message(status, text, 'info'));
+      const result = await save(profile, chosen, pad, (text) => message(status, text, 'info'));
       if (result.error) {
         updateSubmit();
         return message(status, result.error);
@@ -97,15 +106,22 @@ function showForm(root, items, profile) {
           type: 'button', class: 'link-button',
           onclick: () => {
             items.forEach((i) => { i.selected = !allSelected; });
-            showForm(root, items, profile);
+            redraw();
           },
         }, allSelected ? 'Debifează tot' : 'Bifează tot')
       : null,
     groupByBorrowing(items).map((group) => h('section', { class: 'card' },
       h('h2', {}, `Împrumut din ${formatDate(group[0].borrowedAt)}`),
       h('ul', { class: 'return-list' },
-        group.map((item) => itemRow(item, () => { showForm(root, items, profile); }))),
+        group.map((item) => itemRow(item, redraw))),
     )),
+    selectedCount > 0
+      ? h('section', { class: 'card' },
+          h('h2', {}, 'Semnătura'),
+          h('p', { class: 'hint' }, 'Prin semnare confirmați că ați predat echipamentele bifate, în starea descrisă.'),
+          pad.element,
+        )
+      : null,
     status,
     submit,
   );
@@ -202,7 +218,7 @@ function validate(chosen) {
 // Saving
 // ---------------------------------------------------------------------------
 
-async function save(profile, chosen, progress) {
+async function save(profile, chosen, pad, progress) {
   const lines = [];
   const withPhoto = chosen.filter((i) => i.photo);
   let uploaded = 0;
@@ -232,8 +248,16 @@ async function save(profile, chosen, progress) {
     });
   }
 
+  progress('Se salvează semnătura…');
+  const signaturePath = `${profile.id}/${Date.now()}-retur-${Math.random().toString(36).slice(2, 8)}.png`;
+  const signature = await supabase.storage.from('signatures')
+    .upload(signaturePath, await pad.toBlob(), { contentType: 'image/png', upsert: false });
+  if (signature.error) {
+    return { error: 'Semnătura nu a putut fi salvată. Verificați conexiunea și încercați din nou.' };
+  }
+
   progress('Se salvează…');
-  const { error } = await supabase.rpc('return_items', { p_items: lines });
+  const { error } = await supabase.rpc('return_items', { p_items: lines, p_signature_path: signaturePath });
   if (error) return { error: dbErrorMessage(error) };
   return {};
 }
