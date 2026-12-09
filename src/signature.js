@@ -1,81 +1,98 @@
 import { h } from './dom.js';
 
 // A canvas to sign on with a finger, stylus or mouse.
-// pad.element goes in the page; pad.isEmpty(); pad.clear(); await pad.toBlob() -> PNG.
+//   pad.element goes in the page; pad.isEmpty(); pad.clear();
+//   await pad.toBlob() -> PNG; pad.onChange is called after each stroke or clear.
+//
+// Strokes are kept as points relative to the box (0..1), not only as pixels,
+// so the signature is redrawn sharply whenever the box changes size: the
+// phone rotating, a scrollbar appearing, or the screen being redrawn.
 export function signaturePad() {
   const canvas = h('canvas', { class: 'signature-canvas', 'aria-label': 'Semnătura' });
   const ctx = canvas.getContext('2d');
-  let strokes = 0;
-  let drawing = false;
-  let last = null;
+  const strokes = []; // [[{x, y}, ...], ...] with x, y in 0..1
+  let current = null;
 
-  // Match the canvas pixels to its size on screen (sharp on phones).
-  // keep: redraw what was signed, scaled to the new size (a scrollbar
-  // appearing or the phone rotating must not wipe a signature).
-  function resize({ keep = false } = {}) {
+  function size() {
     const rect = canvas.getBoundingClientRect();
-    if (!rect.width) return;
-    let copy = null;
-    if (keep && strokes > 0 && canvas.width && canvas.height) {
-      copy = document.createElement('canvas');
-      copy.width = canvas.width;
-      copy.height = canvas.height;
-      copy.getContext('2d').drawImage(canvas, 0, 0);
-    }
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.round(rect.width * ratio);
-    canvas.height = Math.round(rect.height * ratio);
-    if (copy) {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(copy, 0, 0, canvas.width, canvas.height);
-    } else {
-      strokes = 0;
-    }
+    return { width: rect.width, height: rect.height };
+  }
+
+  function setPen(ratio) {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.lineWidth = 2.5;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#111';
+    ctx.fillStyle = '#111';
+  }
+
+  function drawStroke(stroke, width, height) {
+    const [first, ...rest] = stroke;
+    ctx.beginPath();
+    if (rest.length === 0) {
+      ctx.arc(first.x * width, first.y * height, ctx.lineWidth / 2, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    ctx.moveTo(first.x * width, first.y * height);
+    for (const p of rest) ctx.lineTo(p.x * width, p.y * height);
+    ctx.stroke();
+  }
+
+  // Match the canvas pixels to its size on screen (sharp on phones) and
+  // redraw every stroke. Does nothing while the box is not on screen.
+  function redraw() {
+    const { width, height } = size();
+    if (!width || !height) return;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    setPen(ratio);
+    for (const stroke of strokes) drawStroke(stroke, width, height);
   }
 
   const point = (event) => {
     const rect = canvas.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    return { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
   };
 
   canvas.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     canvas.setPointerCapture(event.pointerId);
-    drawing = true;
-    last = point(event);
-    ctx.beginPath();
-    ctx.arc(last.x, last.y, ctx.lineWidth / 2, 0, Math.PI * 2);
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.fill();
+    current = [point(event)];
+    strokes.push(current);
+    const { width, height } = size();
+    drawStroke(current, width, height);
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (!drawing) return;
+    if (!current) return;
     event.preventDefault();
     const p = point(event);
+    const prev = current[current.length - 1];
+    current.push(p);
+    const { width, height } = size();
     ctx.beginPath();
-    ctx.moveTo(last.x, last.y);
-    ctx.lineTo(p.x, p.y);
+    ctx.moveTo(prev.x * width, prev.y * height);
+    ctx.lineTo(p.x * width, p.y * height);
     ctx.stroke();
-    last = p;
   });
   const end = () => {
-    if (drawing) {
-      strokes += 1;
-      element.dispatchEvent(new Event('change'));
-    }
-    drawing = false;
+    if (current) changed();
+    current = null;
   };
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
 
+  function clear() {
+    strokes.length = 0;
+    current = null;
+    redraw();
+  }
+
   const clearButton = h('button', {
     type: 'button', class: 'link-button',
-    onclick: () => { resize(); element.dispatchEvent(new Event('change')); },
+    onclick: () => { clear(); changed(); },
   }, 'Șterge și semnează din nou');
 
   const element = h('div', { class: 'signature' },
@@ -83,17 +100,14 @@ export function signaturePad() {
     h('div', { class: 'signature-foot' }, h('span', { class: 'hint' }, 'Semnați cu degetul în chenar.'), clearButton),
   );
 
-  // Size the canvas once it is on screen, and again if the phone is rotated.
-  new ResizeObserver(() => {
-    if (canvas.width !== Math.round(canvas.getBoundingClientRect().width * (window.devicePixelRatio || 1))) {
-      resize({ keep: true });
-    }
-  }).observe(canvas);
+  // Redraw whenever the box appears on screen or changes size.
+  new ResizeObserver(redraw).observe(canvas);
 
-  return {
+  const pad = {
     element,
-    isEmpty: () => strokes === 0,
-    clear: resize,
+    onChange: null,
+    isEmpty: () => strokes.length === 0,
+    clear,
     // PNG on a white background, so it reads well anywhere it is shown.
     toBlob: () => new Promise((resolve) => {
       const out = document.createElement('canvas');
@@ -106,4 +120,11 @@ export function signaturePad() {
       out.toBlob(resolve, 'image/png');
     }),
   };
+
+  function changed() {
+    element.dispatchEvent(new Event('change'));
+    pad.onChange?.();
+  }
+
+  return pad;
 }

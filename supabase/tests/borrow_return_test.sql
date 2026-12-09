@@ -177,7 +177,8 @@ reset role;
 select min(id) as ana_item_1, max(id) as ana_item_2 from public.borrowing_items where borrowing_id = :ana_borrowing \gset
 set role authenticated;
 
-select t.refused(format($q$select public.return_items('[{"borrowing_item_id": %s, "condition_in": "bună"}]')$q$, :ana_item_1),
+select t.refused(format($q$select public.return_items('[{"borrowing_item_id": %s, "condition_in": "bună"}]', '%s/s.png')$q$,
+                        :ana_item_1, t.uid('bogdan@scoala.test')),
                  'Nu puteți returna%', 'Bogdan cannot return Ana''s item');
 
 -- ---------------------------------------------------------------------------
@@ -188,18 +189,33 @@ reset role;
 select t.as_user('ana@scoala.test');
 set role authenticated;
 
-select t.refused(format($q$select public.return_items('[{"borrowing_item_id": %s, "condition_in": "", "damaged": false}]')$q$, :ana_item_1),
+select t.refused(format($q$select public.return_items('[{"borrowing_item_id": %s, "condition_in": "", "damaged": false}]', '%s/retur-1.png')$q$,
+                        :ana_item_1, t.uid('ana@scoala.test')),
                  'Completați starea la returnare%', 'condition on return is required');
 
+select t.refused(format($q$select public.return_items('[{"borrowing_item_id": %s, "condition_in": "bună"}]')$q$, :ana_item_1),
+                 'Semnătura lipsește%', 'a teacher must sign when returning');
+select t.refused(format($q$select public.return_items('[{"borrowing_item_id": %s, "condition_in": "bună"}]', '%s/retur-1.png')$q$,
+                        :ana_item_1, t.uid('ana@scoala.test')),
+                 'Semnătura lipsește%', 'the return signature must have been uploaded');
+select t.refused(format($q$select public.return_items('[{"borrowing_item_id": %s, "condition_in": "bună"}]', '%s/s.png')$q$,
+                        :ana_item_1, t.uid('bogdan@scoala.test')),
+                 'Semnătura lipsește%', 'someone else''s signature does not count');
+
 insert into storage.objects (bucket_id, name) values ('damage-photos', t.uid('ana@scoala.test') || '/ecran.jpg');
+insert into storage.objects (bucket_id, name) values ('signatures', t.uid('ana@scoala.test') || '/retur-1.png');
 
 select t.ok(
   public.return_items(format(
     '[{"borrowing_item_id": %s, "condition_in": "bună", "damaged": false},
       {"borrowing_item_id": %s, "condition_in": "ecran crăpat", "damaged": true,
        "return_notes": "a căzut de pe trepied", "damage_photo_path": "%s/ecran.jpg"}]',
-    :ana_item_1, :ana_item_2, t.uid('ana@scoala.test'))::jsonb) = 2,
-  'Ana returns both items in one go');
+    :ana_item_1, :ana_item_2, t.uid('ana@scoala.test'))::jsonb,
+    t.uid('ana@scoala.test') || '/retur-1.png') = 2,
+  'Ana returns both items in one go, with one signature');
+select t.ok((select count(*) = 2 from public.borrowing_items
+             where id in (:ana_item_1, :ana_item_2) and return_signature_path = t.uid('ana@scoala.test') || '/retur-1.png'),
+            'the return signature is recorded on every item returned together');
 
 select t.ok(t.status('SONCAM1') = 'disponibil', 'undamaged unit is available again');
 select t.ok(t.status('SONCAM2') = 'in_service', 'damaged unit goes to în service');
@@ -208,7 +224,8 @@ select t.ok((select current_condition = 'ecran crăpat' from public.units where 
 select t.ok((select returned_by = auth.uid() and damaged and damage_photo_path is not null
              from public.borrowing_items where id = :ana_item_2),
             'return recorded with who returned it, damage flag and photo');
-select t.refused(format($q$select public.return_items('[{"borrowing_item_id": %s, "condition_in": "bună"}]')$q$, :ana_item_1),
+select t.refused(format($q$select public.return_items('[{"borrowing_item_id": %s, "condition_in": "bună"}]', '%s/retur-1.png')$q$,
+                        :ana_item_1, t.uid('ana@scoala.test')),
                  'Nu puteți returna%', 'an item cannot be returned twice');
 
 -- ---------------------------------------------------------------------------
@@ -239,7 +256,7 @@ set role authenticated;
 
 select t.ok((select count(*) = 2 from public.borrowings), 'admin sees every borrowing');
 select t.ok((select count(*) = 4 from public.profiles), 'admin sees every profile');
-select t.ok((select count(*) = 2 from storage.objects where bucket_id = 'signatures'), 'admin can open signatures');
+select t.ok((select count(*) = 3 from storage.objects where bucket_id = 'signatures'), 'admin can open signatures (2 borrowings, 1 return)');
 select t.ok((select count(*) = 1 from storage.objects where bucket_id = 'damage-photos'), 'admin can open damage photos');
 
 select t.refused(format($q$update public.units set status = 'disponibil' where id = %s$q$, t.unit('SONCAM3')),
@@ -249,8 +266,9 @@ select t.refused(format($q$update public.units set status = 'imprumutat' where i
 
 select public.return_items(format('[{"borrowing_item_id": %s, "condition_in": "bună"}]',
        (select id from public.borrowing_items where borrowing_id = :bogdan_borrowing))::jsonb);
-select t.ok((select returned_by = auth.uid() from public.borrowing_items where borrowing_id = :bogdan_borrowing),
-            'admin return on a teacher''s behalf is recorded as returned by the admin');
+select t.ok((select returned_by = auth.uid() and return_signature_path is null
+             from public.borrowing_items where borrowing_id = :bogdan_borrowing),
+            'admin return on a teacher''s behalf is recorded as returned by the admin, unsigned');
 select t.ok(t.status('SONCAM3') = 'disponibil', 'SONCAM3 available after the admin return');
 
 update public.units set status = 'disponibil' where inventory_code = 'SONCAM2';

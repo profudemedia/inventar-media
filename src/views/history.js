@@ -20,7 +20,7 @@ async function loadHistory() {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
       .from('borrowing_items')
-      .select(`id, condition_out, condition_in, returned_at, damaged, return_notes, damage_photo_path,
+      .select(`id, condition_out, condition_in, returned_at, damaged, return_notes, damage_photo_path, return_signature_path,
         unit:units(id, inventory_code, status),
         model:models(name, category:categories(id, name)),
         borrowing:borrowings(id, created_at, signature_path, notes, teacher:profiles(id, full_name)),
@@ -50,6 +50,7 @@ async function loadHistory() {
     damaged: r.damaged,
     returnNotes: r.return_notes,
     photoPath: r.damage_photo_path,
+    returnSignaturePath: r.return_signature_path,
   }));
 }
 
@@ -243,6 +244,15 @@ async function images(r) {
     sig ? h('img', { src: sig, alt: `Semnătura lui ${r.teacher}`, class: 'signature-img' })
         : h('p', { class: 'message error' }, 'Semnătura nu poate fi afișată.'),
     h('figcaption', {}, 'Semnătura la preluare')));
+  if (r.returnSignaturePath) {
+    const back = await signed('signatures', r.returnSignaturePath);
+    out.push(h('figure', {},
+      back ? h('img', { src: back, alt: `Semnătura la returnare, ${r.code}`, class: 'signature-img' })
+           : h('p', { class: 'message error' }, 'Semnătura nu poate fi afișată.'),
+      h('figcaption', {}, 'Semnătura la returnare')));
+  } else if (r.returnedAt) {
+    out.push(h('p', { class: 'hint' }, `Returnat de ${r.returnedBy} fără semnătură (în numele profesorului).`));
+  }
   if (r.photoPath) {
     const photo = await signed('damage-photos', r.photoPath);
     out.push(h('figure', {},
