@@ -1,0 +1,48 @@
+# CLAUDE.md
+
+Inventar Media: equipment borrowing app for the media lab at Colegiul Tehnic
+"Gheorghe Asachi". The spec is the doc "Inventar Media — Spec aplicație";
+read it before starting a step. UI text is Romanian; code, comments and commits in English.
+
+## Stack
+
+- Static frontend (Vite, mobile-first) on GitHub Pages, from this public repo.
+- Supabase free plan: Postgres + Auth + Storage. Schema lives in `supabase/migrations/`.
+- GitHub Actions: keep-alive every 3 days, weekly CSV backup to the private
+  `inventar-media-backup` repo.
+
+## Rules
+
+- Never commit the service-role key or any `.env` file. The frontend gets only the
+  project URL and the anon key.
+- Teachers write only through `borrow_items` / `return_items` (security definer,
+  `search_path = ''`). Don't add direct write policies for teachers.
+- Never delete rows that have history; retire or deactivate instead.
+- Schema changes go in a new migration file; never edit one that has been applied
+  to the live project.
+- Run `supabase/tests/run.sh` after any database change and extend the tests with it.
+  It runs on plain Postgres via `supabase/tests/supabase_stub.sql`.
+
+## Build order and progress
+
+1. [x] Supabase schema, row-level security, borrow/return functions, sample seed — 2026-12-09.
+       Waiting on Andrei: create the Supabase project and apply the migrations (README),
+       and the real equipment list for the seed/import.
+2. [ ] Login and the role-based home screen. Needs an Edge Function for the admin to
+       invite teachers (`inviteUserByEmail` with `full_name` metadata; the
+       `on_auth_user_created` trigger makes the profile).
+3. [ ] Luare în inventar: cascading dropdowns, quantity, multiple lines, signature.
+4. [ ] Returnare.
+5. [ ] Istoric and Excel export.
+6. [ ] Echipamente, CSV import, QR labels.
+7. [ ] GitHub Pages deployment, keep-alive job, weekly backup job.
+8. [ ] Test on a phone with two teacher accounts at once.
+
+## Decisions made while building (not in the spec)
+
+- Status values are stored without diacritics (`imprumutat`, `in_service`);
+  the UI shows the Romanian labels.
+- `borrowing_items.damaged` (boolean) records "defect" on return; it drives
+  `in_service` and the "damaged on return" filter in Istoric.
+- `model_availability` view gives per-model available counts for the dropdowns.
+- Teachers cannot view signature images, including their own; only the admin can.
