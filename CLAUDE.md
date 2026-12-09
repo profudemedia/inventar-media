@@ -50,7 +50,11 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
        "defect" checkbox (requires a note; unit -> in_service), notes, optional photo
        compressed to JPEG <=1600px and uploaded to damage-photos — 2026-12-09.
        Home screen "Echipamente la mine" has a Returnează button.
-5. [ ] Istoric and Excel export.
+5. [x] Istoric (admin): by item / by teacher, search (diacritic-insensitive), date
+       range, category, still-out and defect filters; records open to show details,
+       signature and damage photo (signed URLs, 1 h); Export Excel of the filtered
+       rows as a real .xlsx built with fflate (src/xlsx.js) — 2026-12-09.
+       History loads in pages of 1000 (PostgREST max rows), filtering is client-side.
 6. [ ] Echipamente, CSV import, QR labels.
 7. [~] GitHub Pages deployment and keep-alive job added 2026-12-09 (.github/workflows);
        weekly backup job still to do.
@@ -67,6 +71,10 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
 - One condition field per piece (not per line), pre-filled with the unit's
   current_condition; suggestions offered via a datalist.
 - Optional "Observații" on the review screen go to borrowings.notes.
+- Excel export is written by src/xlsx.js (no SheetJS: its npm package is
+  outdated and has known vulnerabilities).
+- The signature canvas keeps the drawing when its size changes (rotation,
+  scrollbar); a test covers this.
 - Admin screen "Profesori" (#/profesori): create account with a suggested starting
   password (shown once, for handing over), rename, set a new password,
   deactivate/reactivate. Deactivating also bans the auth user.
