@@ -22,15 +22,21 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
   to the live project.
 - Run `supabase/tests/run.sh` after any database change and extend the tests with it.
   It runs on plain Postgres via `supabase/tests/supabase_stub.sql`.
+- Run `tests/ui/smoke.mjs` after UI changes and add checks for new screens. It fakes
+  Supabase's HTTP API; the test build reads `.env.test`.
+- Build DOM with `h()` from `src/dom.js`, never `innerHTML` with user data.
+- Routes are hash-based (`#/...`). Email links use `token_hash` and land on
+  `#/confirmare`, which calls `verifyOtp`; `detectSessionInUrl` stays off.
 
 ## Build order and progress
 
 1. [x] Supabase schema, row-level security, borrow/return functions, sample seed — 2026-12-09.
        Waiting on Andrei: create the Supabase project and apply the migrations (README),
        and the real equipment list for the seed/import.
-2. [ ] Login and the role-based home screen. Needs an Edge Function for the admin to
-       invite teachers (`inviteUserByEmail` with `full_name` metadata; the
-       `on_auth_user_created` trigger makes the profile).
+2. [x] Login, password reset, invitation acceptance, role-based home, Profesori
+       screen + admin-users Edge Function — 2026-12-09. Waiting on Andrei: project URL
+       and anon key in src/config.js, Site URL, custom SMTP, email templates, deploy
+       the function (README).
 3. [ ] Luare în inventar: cascading dropdowns, quantity, multiple lines, signature.
 4. [ ] Returnare.
 5. [ ] Istoric and Excel export.
@@ -46,3 +52,6 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
   `in_service` and the "damaged on return" filter in Istoric.
 - `model_availability` view gives per-model available counts for the dropdowns.
 - Teachers cannot view signature images, including their own; only the admin can.
+- Admin screen "Profesori" (#/profesori) for teacher accounts: invite, rename,
+  resend invite, deactivate/reactivate. Deactivating also bans the auth user.
+- Teachers can't sign themselves up: sign-ups are off; invitations only.
