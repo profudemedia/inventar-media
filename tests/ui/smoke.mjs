@@ -108,7 +108,7 @@ const catalog = {
     { id: 101, model_id: 10, inventory_code: 'SONCAM1', serial_number: '5012345', status: 'disponibil', current_condition: 'bună' },
     { id: 102, model_id: 10, inventory_code: 'SONCAM2', serial_number: null, status: 'disponibil', current_condition: null },
     { id: 110, model_id: 10, inventory_code: 'SONCAM10', serial_number: null, status: 'disponibil', current_condition: 'ecran zgâriat' },
-    { id: 301, model_id: 30, inventory_code: 'MANTRE1', serial_number: null, status: 'disponibil', current_condition: 'bună' },
+    { id: 301, model_id: 30, inventory_code: 'MANTRE1', serial_number: 'cu cap', status: 'disponibil', current_condition: 'bună' },
     { id: 302, model_id: 30, inventory_code: 'MANTRE2', serial_number: null, status: 'imprumutat', current_condition: 'bună' },
     { id: 401, model_id: 40, inventory_code: 'GODLUM1', serial_number: null, status: 'in_service', current_condition: 'bec ars' },
   ],
@@ -448,7 +448,9 @@ await check('quantity lists 1..available and adds one inventory-number dropdown 
   await page.getByLabel('Cantitate').selectOption('2');
   await page.getByLabel('Nr. inventar — bucata 1').waitFor();
   const codes = await optionsOf(page.getByLabel('Nr. inventar — bucata 1'));
-  if (codes.slice(1).join('|') !== 'SONCAM1|SONCAM2|SONCAM10') throw new Error(`codes in natural order: ${codes}`);
+  if (codes.slice(1).join('|') !== 'SONCAM1 · 5012345|SONCAM2|SONCAM10') {
+    throw new Error(`codes in natural order, with the serie when there is one: ${codes}`);
+  }
 });
 
 await check('a chosen unit disappears from the other dropdowns; condition is pre-filled', async () => {
@@ -476,7 +478,7 @@ await check('a second line: Camere video now shows only the units left', async (
   if (!models.includes('Sony FX30 (1 disponibil)')) throw new Error(`models: ${models}`);
   await page.getByLabel('Categorie').nth(1).selectOption({ label: 'Trepiede' });
   await page.getByLabel('Model').nth(1).selectOption({ label: 'Manfrotto 290 (1 disponibil)' });
-  await page.getByLabel('Nr. inventar').nth(2).selectOption({ label: 'MANTRE1' });
+  await page.getByLabel('Nr. inventar').nth(2).selectOption({ label: 'MANTRE1 · cu cap' });
   await shot('8-borrow-two-lines');
 });
 
@@ -484,6 +486,7 @@ await check('review shows the teacher, the date and every piece; confirm waits f
   await page.getByRole('button', { name: 'Continuă' }).click();
   await page.getByRole('heading', { name: 'Verificați înainte de semnare' }).waitFor();
   for (const t of ['Ana Popescu', 'SONCAM10', 'SONCAM2', 'MANTRE1', 'Stare: bună, fără card', 'Data și ora']) await expectText(t);
+  await expectText('Manfrotto 290 cu cap'); // model + serie in the review list
   if (!(await page.getByRole('button', { name: 'Confirmă împrumutul' }).isDisabled())) throw new Error('confirm enabled before signing');
   await sign();
   if (await page.getByRole('button', { name: 'Confirmă împrumutul' }).isDisabled()) throw new Error('confirm still disabled after signing');
