@@ -46,7 +46,10 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
        Live DB holds TEST data: categories "... (TEST)", units TESTCAM1-3,
        TESTTRE1-3, TESTMIC1-3. Remove before loading the real list (their borrowing
        history and signatures must be deleted first: FKs are ON DELETE RESTRICT).
-4. [ ] Returnare.
+4. [x] Returnare: items out grouped by borrowing, tick one or all, condition,
+       "defect" checkbox (requires a note; unit -> in_service), notes, optional photo
+       compressed to JPEG <=1600px and uploaded to damage-photos — 2026-12-09.
+       Home screen "Echipamente la mine" has a Returnează button.
 5. [ ] Istoric and Excel export.
 6. [ ] Echipamente, CSV import, QR labels.
 7. [~] GitHub Pages deployment and keep-alive job added 2026-12-09 (.github/workflows);

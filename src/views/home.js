@@ -47,11 +47,14 @@ async function myItemsOut(userId) {
   if (error) return h('p', { class: 'message error', role: 'alert' }, dbErrorMessage(error));
   if (data.length === 0) return h('p', { class: 'empty' }, 'Nu aveți niciun echipament împrumutat.');
 
-  return h('ul', { class: 'items' },
-    data.map((item) => h('li', {},
-      h('span', { class: 'code' }, item.unit.inventory_code),
-      h('span', { class: 'item-name' }, item.model.name),
-      h('span', { class: 'item-date' }, `din ${formatDate(item.borrowing.created_at)}`),
-    )),
+  return h('div', {},
+    h('ul', { class: 'items' },
+      data.map((item) => h('li', {},
+        h('span', { class: 'code' }, item.unit.inventory_code),
+        h('span', { class: 'item-name' }, item.model.name),
+        h('span', { class: 'item-date' }, `din ${formatDate(item.borrowing.created_at)}`),
+      )),
+    ),
+    h('a', { class: 'button card-action', href: '#/returnare' }, 'Returnează'),
   );
 }

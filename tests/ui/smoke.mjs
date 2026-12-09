@@ -58,6 +58,7 @@ function whoFrom(request) {
 const calls = [];
 const uploads = [];
 const borrowCalls = [];
+const returnCalls = [];
 let borrowAnswer = null; // set to fake a database refusal
 
 // A small available catalog. Lumini has a model but no free units, so it
@@ -121,18 +122,27 @@ async function fakeSupabase(route) {
     if (me?.email !== 'ana@scoala.test') return json(200, []);
     return json(200, [
       { id: 1, condition_out: 'bună', unit: { inventory_code: 'SONCAM1' }, model: { name: 'Sony FX30' },
-        borrowing: { created_at: '2026-12-08T09:15:00Z', teacher_id: me.id } },
+        borrowing: { id: 7, created_at: '2026-12-08T09:15:00Z', teacher_id: me.id } },
       { id: 2, condition_out: 'bună', unit: { inventory_code: 'MANTRE2' }, model: { name: 'Manfrotto 290' },
-        borrowing: { created_at: '2026-12-08T09:15:00Z', teacher_id: me.id } },
+        borrowing: { id: 7, created_at: '2026-12-08T09:15:00Z', teacher_id: me.id } },
+      { id: 3, condition_out: 'fără husă', unit: { inventory_code: 'RODAUD1' }, model: { name: 'Rode Wireless GO II' },
+        borrowing: { id: 8, created_at: '2026-12-09T07:30:00Z', teacher_id: me.id } },
     ]);
   }
   if (url.pathname === '/rest/v1/categories') return json(200, catalog.categories);
   if (url.pathname === '/rest/v1/models') return json(200, catalog.models);
   if (url.pathname === '/rest/v1/units') return json(200, catalog.units);
-  if (url.pathname.startsWith('/storage/v1/object/signatures/')) {
-    const path = decodeURIComponent(url.pathname.replace('/storage/v1/object/signatures/', ''));
-    uploads.push({ path, type: request.headers()['content-type'], bytes: request.postDataBuffer()?.length ?? 0 });
-    return json(200, { Key: `signatures/${path}`, Id: 'obj-1' });
+  const upload = url.pathname.match(/^\/storage\/v1\/object\/(signatures|damage-photos)\/(.+)$/);
+  if (upload) {
+    const [, bucket, raw] = upload;
+    const path = decodeURIComponent(raw);
+    const bytes = request.postDataBuffer() ?? Buffer.alloc(0);
+    uploads.push({ bucket, path, bytes: bytes.length, jpeg: bytes.includes(Buffer.from('image/jpeg')) });
+    return json(200, { Key: `${bucket}/${path}`, Id: 'obj-1' });
+  }
+  if (url.pathname === '/rest/v1/rpc/return_items') {
+    returnCalls.push(body);
+    return json(200, body.p_items.length);
   }
   if (url.pathname === '/rest/v1/rpc/borrow_items') {
     borrowCalls.push(body);
@@ -218,11 +228,9 @@ await check('a teacher who opens #/profesori is sent home', async () => {
   await expectText('Bună, Ana!');
 });
 
-await check('the borrow button opens Luare în inventar; Returnare is still to come', async () => {
+await check('the borrow button opens Luare în inventar; Istoric is still to come', async () => {
   await page.getByRole('link', { name: /Luare în inventar/ }).click();
   await page.getByRole('heading', { name: 'Echipament 1' }).waitFor();
-  await page.goto(`${SITE}#/returnare`);
-  await expectText('va fi disponibilă în curând');
 });
 
 await check('Ieșire logs out', async () => {
@@ -238,6 +246,10 @@ await check('the admin also sees Istoric, Echipamente and Profesori', async () =
   for (const t of ['Istoric', 'Echipamente', 'Profesori']) {
     if (!(await text()).includes(t)) throw new Error(`${t} missing`);
   }
+  await page.getByRole('link', { name: 'Istoric' }).click();
+  await expectText('va fi disponibilă în curând');
+  await page.goto(`${SITE}#/`);
+  await expectText('Bună, Andrei!');
   await shot('3-home-admin');
 });
 
@@ -433,6 +445,68 @@ await check('a QR link (?unitate=SONCAM2) starts with that unit chosen', async (
   if (chosen !== 'SONCAM2') throw new Error(`chosen: ${chosen}`);
   await page.goto(`${SITE}#/imprumut?unitate=NUEXISTA9`);
   await expectText('Unitatea NUEXISTA9 nu este disponibilă acum.');
+});
+
+await check('Returnare lists the items out, grouped by borrowing, nothing ticked yet', async () => {
+  await page.goto(`${SITE}#/`);
+  await expectText('Bună, Ana!');
+  await page.getByRole('link', { name: 'Returnează' }).click();
+  await page.getByRole('heading', { name: 'Returnare' }).waitFor();
+  const groups = await page.getByRole('heading', { name: /^Împrumut din/ }).count();
+  if (groups !== 2) throw new Error(`groups: ${groups}`);
+  const submit = page.getByRole('button', { name: 'Alegeți ce returnați' });
+  if (!(await submit.isDisabled())) throw new Error('submit enabled with nothing ticked');
+});
+
+await check('Bifează tot ticks everything; an empty condition is refused', async () => {
+  await page.getByRole('button', { name: 'Bifează tot' }).click();
+  await page.getByRole('button', { name: 'Returnează 3 echipamente' }).click();
+  await expectText('SONCAM1: completați starea la returnare.');
+});
+
+await check('a defect item needs a description, and takes a photo', async () => {
+  await page.getByRole('button', { name: 'La fel ca la preluare („bună”)' }).first().click();
+  await page.locator('li', { hasText: 'RODAUD1' }).getByRole('checkbox').first().uncheck();
+  await page.getByRole('button', { name: 'Returnează 2 echipamente' }).waitFor();
+  const mantre = page.locator('li', { hasText: 'MANTRE2' });
+  await mantre.getByLabel('Starea la returnare').fill('picior îndoit');
+  await mantre.getByLabel('Are un defect și trebuie verificat (merge în service)').check();
+  await page.getByRole('button', { name: 'Returnează 2 echipamente' }).click();
+  await expectText('MANTRE2: descrieți pe scurt defectul la Observații.');
+  await mantre.getByLabel('Observații (descrieți defectul)').fill('A căzut de pe masă.');
+  // A real 2000x1500 photo, made in the browser.
+  const png = Buffer.from(await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 2000; c.height = 1500;
+    const g = c.getContext('2d');
+    for (let i = 0; i < 400; i++) { g.fillStyle = `hsl(${i * 7},70%,50%)`; g.fillRect((i * 97) % 2000, (i * 53) % 1500, 120, 90); }
+    return c.toDataURL('image/png').split(',')[1];
+  }), 'base64');
+  await mantre.getByLabel('Fotografie MANTRE2').setInputFiles({ name: 'poza.png', mimeType: 'image/png', buffer: png });
+  await mantre.getByRole('img', { name: 'Fotografie MANTRE2' }).waitFor();
+  await mantre.getByText('Schimbă fotografia').waitFor();
+  await shot('11-return-form');
+});
+
+await check('returning uploads a compressed photo, then records both items in one call', async () => {
+  uploads.length = 0;
+  returnCalls.length = 0;
+  await page.getByRole('button', { name: 'Returnează 2 echipamente' }).click();
+  await expectText('Returnare înregistrată');
+  const up = uploads.at(-1);
+  if (uploads.length !== 1 || up.bucket !== 'damage-photos' || !up.path.startsWith(`${people['ana@scoala.test'].id}/`)
+      || !up.path.endsWith('-MANTRE2.jpg') || !up.jpeg) {
+    throw new Error(`uploads: ${JSON.stringify(uploads)}`);
+  }
+  const lines = returnCalls.at(-1).p_items;
+  const expected = [
+    { borrowing_item_id: 1, condition_in: 'bună', damaged: false, return_notes: null, damage_photo_path: null },
+    { borrowing_item_id: 2, condition_in: 'picior îndoit', damaged: true, return_notes: 'A căzut de pe masă.', damage_photo_path: up.path },
+  ];
+  if (JSON.stringify(lines) !== JSON.stringify(expected)) throw new Error(`lines: ${JSON.stringify(lines)}`);
+  await expectText('picior îndoit — trimis în service');
+  await expectText('bună — din nou disponibil');
+  await shot('12-return-done');
 });
 
 await check('no JavaScript errors on any screen', async () => {
