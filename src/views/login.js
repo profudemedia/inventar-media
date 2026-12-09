@@ -42,7 +42,8 @@ export async function loginView({ params, navigate }) {
 
   return publicPage('Autentificare',
     form,
-    h('p', {}, h('a', { href: '#/parola-uitata' }, 'Ați uitat parola?')),
-    h('p', { class: 'hint' }, 'Conturile sunt create de administrator. Dacă nu aveți cont, cereți o invitație.'),
+    h('p', { class: 'hint' },
+      'Conturile și parolele sunt date de administrator. ',
+      'Dacă ați uitat parola sau nu aveți cont, cereți-i una nouă.'),
   );
 }

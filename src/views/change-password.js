@@ -1,16 +1,10 @@
 import { h, message, busy } from '../dom.js';
 import { supabase } from '../supabase.js';
 import { authErrorMessage } from '../errors.js';
-import { publicPage } from './layout.js';
+import { page, backLink } from './layout.js';
 
-export async function newPasswordView({ params, profile, navigate }) {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) {
-    navigate('/autentificare');
-    return h('div');
-  }
-
-  const isInvite = params.get('pentru') === 'invite';
+// A logged-in teacher replaces the password the admin gave them.
+export async function changePasswordView({ profile }) {
   const status = h('p', { class: 'message' });
   const password = h('input', {
     type: 'password', name: 'new-password', autocomplete: 'new-password',
@@ -20,8 +14,9 @@ export async function newPasswordView({ params, profile, navigate }) {
     type: 'password', name: 'repeat-password', autocomplete: 'new-password',
     minlength: '8', required: true,
   });
+  // Lets the phone's password manager save the new password under the right account.
   const username = h('input', {
-    type: 'email', name: 'email', autocomplete: 'username', value: session.user.email,
+    type: 'email', name: 'email', autocomplete: 'username', value: profile.email,
     readonly: true, hidden: true,
   });
 
@@ -33,7 +28,8 @@ export async function newPasswordView({ params, profile, navigate }) {
       if (password.value !== repeat.value) return message(status, 'Cele două parole nu sunt la fel.');
       const { error } = await busy(form, () => supabase.auth.updateUser({ password: password.value }));
       if (error) return message(status, authErrorMessage(error));
-      navigate('/');
+      form.reset();
+      message(status, 'Parola a fost schimbată. Folosiți-o de acum înainte la autentificare.', 'ok');
     },
   },
     username,
@@ -43,11 +39,9 @@ export async function newPasswordView({ params, profile, navigate }) {
     status,
   );
 
-  const name = profile?.full_name ?? session.user.email;
-  return publicPage(isInvite ? 'Bun venit!' : 'Parolă nouă',
-    h('p', {}, isInvite
-      ? `${name}, alegeți o parolă pentru contul dumneavoastră. Cu ea și cu adresa ${session.user.email} veți intra în aplicație.`
-      : `Alegeți o parolă nouă pentru ${session.user.email}.`),
+  return page(profile, 'Schimbă parola',
+    h('p', {}, `Alegeți o parolă nouă pentru ${profile.email}.`),
     form,
+    backLink(),
   );
 }

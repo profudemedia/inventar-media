@@ -25,18 +25,19 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
 - Run `tests/ui/smoke.mjs` after UI changes and add checks for new screens. It fakes
   Supabase's HTTP API; the test build reads `.env.test`.
 - Build DOM with `h()` from `src/dom.js`, never `innerHTML` with user data.
-- Routes are hash-based (`#/...`). Email links use `token_hash` and land on
-  `#/confirmare`, which calls `verifyOtp`; `detectSessionInUrl` stays off.
+- Routes are hash-based (`#/...`); `detectSessionInUrl` stays off.
+- The app sends NO emails (Andrei's decision, 2026-12-09): no invitations, no
+  password-reset links, no SMTP. The admin creates accounts with a password
+  (`createUser` with `email_confirm: true`) and sets new ones on request.
 
 ## Build order and progress
 
 1. [x] Supabase schema, row-level security, borrow/return functions, sample seed — 2026-12-09.
        Waiting on Andrei: create the Supabase project and apply the migrations (README),
        and the real equipment list for the seed/import.
-2. [x] Login, password reset, invitation acceptance, role-based home, Profesori
-       screen + admin-users Edge Function — 2026-12-09. Waiting on Andrei: project URL
-       and anon key in src/config.js, Site URL, custom SMTP, email templates, deploy
-       the function (README).
+2. [x] Login, role-based home, Schimbă parola, Profesori screen + admin-users Edge
+       Function — 2026-12-09. Waiting on Andrei: anon key in src/config.js, password
+       length 8, deploy the function (README).
 3. [ ] Luare în inventar: cascading dropdowns, quantity, multiple lines, signature.
 4. [ ] Returnare.
 5. [ ] Istoric and Excel export.
@@ -52,6 +53,8 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
   `in_service` and the "damaged on return" filter in Istoric.
 - `model_availability` view gives per-model available counts for the dropdowns.
 - Teachers cannot view signature images, including their own; only the admin can.
-- Admin screen "Profesori" (#/profesori) for teacher accounts: invite, rename,
-  resend invite, deactivate/reactivate. Deactivating also bans the auth user.
-- Teachers can't sign themselves up: sign-ups are off; invitations only.
+- Admin screen "Profesori" (#/profesori): create account with a suggested starting
+  password (shown once, for handing over), rename, set a new password,
+  deactivate/reactivate. Deactivating also bans the auth user.
+- Teachers can't sign themselves up: sign-ups are off; only the admin creates accounts.
+- Project: ref `cpxtdhddaimzvjrzxbqd`, region `eu-west-1`.

@@ -203,7 +203,7 @@
     // Requires enable_refresh_token_rotation = true.
     "refresh_token_reuse_interval": 10,
     // Allow/disallow new user signups to your project. Existing users can still sign in.
-    // Off: only the admin creates accounts (invitations from the Profesori screen).
+    // Off: only the admin creates accounts (Profesori screen).
     "enable_signup": false,
     // Allow/disallow anonymous sign-ins to your project.
     "enable_anonymous_sign_ins": false,
@@ -283,19 +283,8 @@
       //   "sender_name": "Admin"
       // },
 
-      // Romanian emails whose links go to #/confirmare in the app.
-      // These apply to the local stack; paste the same files into the live
-      // project under Authentication -> Emails (see README).
-      "template": {
-        "invite": {
-          "subject": "Invitație în Inventar Media",
-          "content_path": "./supabase/templates/invite.html"
-        },
-        "recovery": {
-          "subject": "Parolă nouă pentru Inventar Media",
-          "content_path": "./supabase/templates/recovery.html"
-        }
-      },
+      // The app sends no emails: the admin creates accounts with a password
+      // and hands it over in person (admin-users Edge Function).
 
       // Uncomment to customize notification email template
       // "notification": {

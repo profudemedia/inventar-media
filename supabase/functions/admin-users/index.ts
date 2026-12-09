@@ -1,8 +1,9 @@
 // admin-users: account management that needs the service-role key.
 // Called from the Profesori screen with the admin's login token.
+// No emails are ever sent: the admin hands the password over in person.
 //
-// POST { action: "invite", full_name, email }
-// POST { action: "resend_invite", user_id }
+// POST { action: "create", full_name, email, password }
+// POST { action: "set_password", user_id, password }
 // POST { action: "deactivate", user_id }
 // POST { action: "reactivate", user_id }
 //
@@ -62,10 +63,10 @@ Deno.serve(async (req) => {
 
   try {
     switch (body.action) {
-      case 'invite':
-        return await invite(admin, body);
-      case 'resend_invite':
-        return await resendInvite(admin, body);
+      case 'create':
+        return await createAccount(admin, body);
+      case 'set_password':
+        return await setPassword(admin, body, user.id);
       case 'deactivate':
       case 'reactivate':
         return await setActive(admin, body, user.id, body.action === 'reactivate');
@@ -78,37 +79,58 @@ Deno.serve(async (req) => {
   }
 });
 
-async function invite(admin: SupabaseClient, body: Record<string, unknown>) {
+const MIN_PASSWORD = 8;
+
+function checkPassword(value: unknown): string | null {
+  const password = typeof value === 'string' ? value.trim() : '';
+  return password.length >= MIN_PASSWORD ? password : null;
+}
+
+async function createAccount(admin: SupabaseClient, body: Record<string, unknown>) {
   const fullName = String(body.full_name ?? '').trim().replace(/\s+/g, ' ');
   const email = String(body.email ?? '').trim().toLowerCase();
+  const password = checkPassword(body.password);
   if (!fullName) return reply(400, { error: 'Scrieți numele complet.' });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return reply(400, { error: 'Adresa de email nu este validă.' });
   }
+  if (!password) return reply(400, { error: 'Parola trebuie să aibă cel puțin 8 caractere.' });
 
-  // The on_auth_user_created trigger creates the profile from full_name.
-  const { error } = await admin.auth.admin.inviteUserByEmail(email, { data: { full_name: fullName } });
-  if (error) return inviteError(error);
-  return reply(200, { message: `Invitația a fost trimisă la ${email}.` });
+  // email_confirm: true marks the address as confirmed, so Supabase sends no
+  // confirmation email. The on_auth_user_created trigger creates the profile.
+  const { error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: { full_name: fullName },
+  });
+  if (error) {
+    if (error.code === 'email_exists' || /already been registered/i.test(error.message)) {
+      return reply(409, { error: 'Există deja un cont cu această adresă de email.' });
+    }
+    if (error.code === 'weak_password') {
+      return reply(400, { error: 'Parola este prea slabă. Alegeți alta.' });
+    }
+    throw error;
+  }
+  return reply(200, { message: `Contul lui ${fullName} a fost creat.` });
 }
 
-async function resendInvite(admin: SupabaseClient, body: Record<string, unknown>) {
+async function setPassword(admin: SupabaseClient, body: Record<string, unknown>, callerId: string) {
   const profile = await findProfile(admin, body.user_id);
   if (!profile) return reply(404, { error: 'Contul nu există.' });
-
-  const { data, error } = await admin.auth.admin.getUserById(profile.id);
-  if (error) throw error;
-  if (data.user.email_confirmed_at) {
-    return reply(409, {
-      error: `${profile.full_name} și-a activat deja contul. Dacă a uitat parola, poate folosi „Ați uitat parola?” la autentificare.`,
-    });
+  if (profile.id === callerId) {
+    return reply(400, { error: 'Parola proprie o schimbați din „Schimbă parola”.' });
   }
+  const password = checkPassword(body.password);
+  if (!password) return reply(400, { error: 'Parola trebuie să aibă cel puțin 8 caractere.' });
 
-  const { error: inviteErr } = await admin.auth.admin.inviteUserByEmail(profile.email, {
-    data: { full_name: profile.full_name },
-  });
-  if (inviteErr) return inviteError(inviteErr);
-  return reply(200, { message: `Invitația a fost retrimisă la ${profile.email}.` });
+  const { error } = await admin.auth.admin.updateUserById(profile.id, { password });
+  if (error) {
+    if (error.code === 'weak_password') return reply(400, { error: 'Parola este prea slabă. Alegeți alta.' });
+    throw error;
+  }
+  return reply(200, { message: `Parola lui ${profile.full_name} a fost schimbată.` });
 }
 
 async function setActive(
@@ -147,17 +169,4 @@ async function findProfile(admin: SupabaseClient, userId: unknown) {
     .maybeSingle();
   if (error) throw error;
   return data;
-}
-
-function inviteError(error: { message: string; code?: string; status?: number }) {
-  if (error.code === 'email_exists' || /already been registered/i.test(error.message)) {
-    return reply(409, { error: 'Există deja un cont cu această adresă de email.' });
-  }
-  if (error.code === 'over_email_send_rate_limit' || error.status === 429) {
-    return reply(429, {
-      error: 'S-au trimis prea multe emailuri într-un timp scurt. Încercați din nou peste o oră.',
-    });
-  }
-  console.error(error);
-  return reply(500, { error: `Invitația nu a putut fi trimisă: ${error.message}` });
 }

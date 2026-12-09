@@ -56,6 +56,7 @@ function whoFrom(request) {
 }
 
 const calls = [];
+const functionCalls = [];
 async function fakeSupabase(route) {
   const request = route.request();
   const url = new URL(request.url());
@@ -74,11 +75,6 @@ async function fakeSupabase(route) {
     }
     return json(200, session(person));
   }
-  if (url.pathname === '/auth/v1/verify') {
-    if (body.token_hash === 'bun') return json(200, session(people['ana@scoala.test']));
-    return json(403, { code: 403, error_code: 'otp_expired', msg: 'Email link is invalid or has expired' });
-  }
-  if (url.pathname === '/auth/v1/recover') return json(200, {});
   if (url.pathname === '/auth/v1/user' && request.method() === 'PUT') {
     const p = whoFrom(request);
     return json(200, { id: p.id, email: p.email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} });
@@ -105,7 +101,8 @@ async function fakeSupabase(route) {
     ]);
   }
   if (url.pathname === '/functions/v1/admin-users') {
-    if (body.action === 'invite' && body.email === 'exista@scoala.test') {
+    functionCalls.push(body);
+    if (body.action === 'create' && body.email === 'exista@scoala.test') {
       return json(409, { error: 'Există deja un cont cu această adresă de email.' });
     }
     return json(200, { message: 'ok' });
@@ -211,21 +208,50 @@ await check('Profesori lists accounts and marks the inactive one', async () => {
   await shot('4-profesori');
 });
 
-await check('inviting a teacher sends name and email to admin-users', async () => {
-  calls.length = 0;
+await check('creating a teacher sends name, email and the suggested password, then shows them once', async () => {
+  functionCalls.length = 0;
+  const suggested = await page.getByLabel('Parolă de început').inputValue();
+  if (!/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/.test(suggested)) throw new Error(`odd suggestion: ${suggested}`);
+  await page.getByRole('button', { name: 'Alta' }).click();
+  const password = await page.getByLabel('Parolă de început').inputValue();
+  if (password === suggested) throw new Error('"Alta" did not change the password');
   await page.getByLabel('Nume complet').fill('  Maria   Ionescu ');
-  await page.getByLabel('Email').fill('Maria@Scoala.test');
-  await page.getByRole('button', { name: 'Trimite invitația', exact: true }).click();
-  await expectText('Invitația a fost trimisă la maria@scoala.test.');
-  if (!calls.includes('POST /functions/v1/admin-users')) throw new Error('function not called');
+  await page.getByLabel('Email (folosit doar ca nume de utilizator)').fill('Maria@Scoala.test');
+  await page.getByRole('button', { name: 'Creează contul' }).click();
+  await expectText('Cont creat: Maria Ionescu');
+  await expectText(password);
+  const sent = functionCalls.at(-1);
+  if (sent.action !== 'create' || sent.full_name !== 'Maria Ionescu' || sent.email !== 'maria@scoala.test' || sent.password !== password) {
+    throw new Error(`unexpected request ${JSON.stringify(sent)}`);
+  }
+  await shot('5-account-created');
+  await page.getByRole('button', { name: 'Am notat, ascunde' }).click();
+  if ((await text()).includes(password)) throw new Error('password still on screen');
 });
 
 await check('an error from admin-users is shown as is', async () => {
   await page.getByLabel('Nume complet').fill('Cineva');
-  await page.getByLabel('Email').fill('exista@scoala.test');
-  await page.getByRole('button', { name: 'Trimite invitația', exact: true }).click();
+  await page.getByLabel('Email (folosit doar ca nume de utilizator)').fill('exista@scoala.test');
+  await page.getByRole('button', { name: 'Creează contul' }).click();
   await expectText('Există deja un cont cu această adresă de email.');
+});
+
+await check('the admin gives a teacher a new password', async () => {
+  page.once('dialog', (d) => d.accept('noua-parola-77'));
+  await page.getByRole('listitem').filter({ hasText: 'Ana Popescu' }).getByRole('button', { name: 'Parolă nouă' }).click();
+  await expectText('Parolă nouă: Ana Popescu');
+  await expectText('noua-parola-77');
+  const sent = functionCalls.at(-1);
+  if (sent.action !== 'set_password' || sent.user_id !== people['ana@scoala.test'].id) {
+    throw new Error(`unexpected request ${JSON.stringify(sent)}`);
+  }
   await logout();
+});
+
+await check('the login page sends people to the admin for a forgotten password', async () => {
+  await page.getByRole('heading', { name: 'Autentificare' }).waitFor();
+  await expectText('Dacă ați uitat parola sau nu aveți cont, cereți-i una nouă.');
+  if (await page.getByRole('link', { name: /uitat/ }).count()) throw new Error('old reset link still there');
 });
 
 await check('a deactivated account is turned back at login', async () => {
@@ -234,31 +260,21 @@ await check('a deactivated account is turned back at login', async () => {
   await expectText('Contul este dezactivat');
 });
 
-await check('forgot password confirms without revealing whether the account exists', async () => {
-  await page.getByRole('link', { name: 'Ați uitat parola?' }).click();
-  await page.getByRole('heading', { name: 'Parolă uitată' }).waitFor();
-  await page.getByLabel('Email').fill('ana@scoala.test');
-  await page.getByRole('button', { name: 'Trimite linkul' }).click();
-  await expectText('Dacă adresa are un cont');
-});
-
-await check('an expired email link explains what to do', async () => {
-  await page.goto(`${SITE}#/confirmare?token_hash=vechi&type=recovery`);
-  await expectText('Linkul a expirat sau a fost deja folosit.');
-});
-
-await check('an invitation link leads to choosing a password, then home', async () => {
-  await page.goto(`${SITE}#/confirmare?token_hash=bun&type=invite`);
-  await page.waitForURL(/parola-noua\?pentru=invite/);
-  await expectText('Bun venit!');
-  await shot('5-new-password');
-  await page.getByLabel('Parola nouă (cel puțin 8 caractere)').fill('parola-noua-1');
+await check('a teacher changes her own password', async () => {
+  await login('ana@scoala.test');
+  await expectText('Bună, Ana!');
+  await page.getByRole('link', { name: 'Schimbă parola' }).click();
+  await page.getByRole('heading', { name: 'Schimbă parola' }).waitFor();
+  await page.getByLabel('Parola nouă (cel puțin 8 caractere)').fill('parola-mea-1');
   await page.getByLabel('Repetați parola').fill('alta-parola-2');
   await page.getByRole('button', { name: 'Salvează parola' }).click();
   await expectText('Cele două parole nu sunt la fel.');
-  await page.getByLabel('Repetați parola').fill('parola-noua-1');
+  calls.length = 0;
+  await page.getByLabel('Repetați parola').fill('parola-mea-1');
   await page.getByRole('button', { name: 'Salvează parola' }).click();
-  await expectText('Bună, Ana!');
+  await expectText('Parola a fost schimbată.');
+  if (!calls.includes('PUT /auth/v1/user')) throw new Error('password not sent to Supabase');
+  await shot('6-change-password');
 });
 
 await check('no JavaScript errors on any screen', async () => {

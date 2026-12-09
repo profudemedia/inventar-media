@@ -31,6 +31,7 @@ export async function homeView({ profile }) {
       h('h2', {}, 'Echipamente la mine'),
       await myItemsOut(profile.id),
     ),
+    h('p', {}, h('a', { href: '#/parola' }, 'Schimbă parola')),
   );
 }
 

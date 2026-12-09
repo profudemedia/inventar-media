@@ -2,11 +2,10 @@ import { h } from './dom.js';
 import { currentProfile, loadProfile, signOut } from './auth.js';
 
 // Routes live after the # so GitHub Pages never has to know about them:
-//   #/autentificare, #/confirmare?token_hash=...&type=invite, #/profesori ...
+//   #/autentificare, #/profesori, #/parola ...
 const routes = new Map();
 
-// access: 'public' (no login), 'session' (logged in, profile not required),
-// 'user' (active profile), 'admin' (active admin profile).
+// access: 'public' (no login), 'user' (active profile), 'admin' (active admin profile).
 export function route(path, view, access = 'user') {
   routes.set(path, { view, access });
 }
@@ -39,7 +38,7 @@ export async function render() {
   }
   if (ticket !== renderCount) return;
 
-  if (entry.access !== 'public' && entry.access !== 'session') {
+  if (entry.access !== 'public') {
     if (!profile) return navigate('/autentificare');
     if (!profile.active) {
       await signOut();

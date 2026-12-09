@@ -32,7 +32,7 @@ a { color: var(--brand); }
 }
 .brand { color: inherit; font-weight: 700; text-decoration: none; }
 .who { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
-.who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.9; }
+.who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.9; color: inherit; text-decoration: none; }
 .topbar .link-button { color: inherit; }
 
 .page { max-width: 40rem; margin: 0 auto; padding: 1rem 1rem 3rem; }
@@ -107,3 +107,11 @@ button:disabled { opacity: 0.6; cursor: wait; }
 @media (min-width: 40rem) {
   .actions { grid-template-columns: 1fr 1fr; }
 }
+
+.password-box {
+  margin: 0.5rem 0 0; padding: 0.75rem 1rem; border-radius: 8px; background: var(--accent);
+}
+.password-box .code { font-size: 1.25rem; background: #fff; padding: 0.1rem 0.5rem; }
+.inline { display: flex; gap: 0.5rem; }
+.inline input { flex: 1; font-family: ui-monospace, monospace; }
+.inline .button { min-height: auto; white-space: nowrap; }

@@ -8,7 +8,7 @@ export function page(profile, title, ...content) {
     h('header', { class: 'topbar' },
       h('a', { class: 'brand', href: '#/' }, 'Inventar Media'),
       h('div', { class: 'who' },
-        h('span', { class: 'who-name' }, profile.full_name),
+        h('a', { class: 'who-name', href: '#/parola', title: 'Schimbă parola' }, profile.full_name),
         h('button', {
           class: 'link-button',
           onclick: async () => { await signOut(); navigate('/autentificare'); },
