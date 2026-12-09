@@ -62,6 +62,15 @@ forgotten password is replaced the same way. So no SMTP or email templates are n
 - `#/parola` — any logged-in user changes their own password.
 - Run it on your computer: `npm install`, then `npm run dev`.
 
+## Publishing and keep-alive (GitHub Actions)
+
+- `.github/workflows/pages.yml` builds the site and publishes it to
+  https://profudemedia.github.io/inventar-media/ on every push to `main`.
+  One-time setup: repository Settings → Pages → Source: **GitHub Actions**.
+- `.github/workflows/keep-alive.yml` queries Supabase every 3 days so the free
+  project is never paused during holidays. It can also be run by hand from the
+  Actions tab ("Keep Supabase awake" → Run workflow).
+
 ## How the data works
 
 - Equipment: **category → model → unit**. Each unit is one physical piece with its

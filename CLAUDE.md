@@ -44,7 +44,8 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
 4. [ ] Returnare.
 5. [ ] Istoric and Excel export.
 6. [ ] Echipamente, CSV import, QR labels.
-7. [ ] GitHub Pages deployment, keep-alive job, weekly backup job.
+7. [~] GitHub Pages deployment and keep-alive job added 2026-12-09 (.github/workflows);
+       weekly backup job still to do.
 8. [ ] Test on a phone with two teacher accounts at once.
 
 ## Decisions made while building (not in the spec)
