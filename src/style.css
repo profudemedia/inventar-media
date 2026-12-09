@@ -115,3 +115,23 @@ button:disabled { opacity: 0.6; cursor: wait; }
 .inline { display: flex; gap: 0.5rem; }
 .inline input { flex: 1; font-family: ui-monospace, monospace; }
 .inline .button { min-height: auto; white-space: nowrap; }
+
+/* Luare în inventar */
+.message.info { color: var(--muted); }
+select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 2rem; }
+.line-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.slot { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.75rem; border-radius: 8px; background: var(--bg); }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0 0 0.75rem; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-weight: 600; }
+.signature-canvas {
+  display: block; width: 100%; height: 200px; background: #fff;
+  border: 2px dashed var(--line); border-radius: 8px; touch-action: none; cursor: crosshair;
+}
+.signature-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; margin-top: 0.25rem; }
+.button-row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+.button-row .button { flex: 1; }
+.card.done { border-color: var(--ok); }
+.card.done h2 { color: var(--ok); }
+textarea { resize: vertical; }

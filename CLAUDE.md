@@ -40,7 +40,12 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
        Function (deployed, verify_jwt off) — 2026-12-09. Publishable key is in
        src/config.js. Waiting on Andrei: sign-ups off + password length 8 in the
        dashboard, his own admin account.
-3. [ ] Luare în inventar: cascading dropdowns, quantity, multiple lines, signature.
+3. [x] Luare în inventar: cascading dropdowns, quantity, multiple lines, per-piece
+       condition, review, signature canvas, upload + borrow_items — 2026-12-09.
+       #/imprumut?unitate=CODE preselects a unit (for the QR labels in step 6).
+       Live DB holds TEST data: categories "... (TEST)", units TESTCAM1-3,
+       TESTTRE1-3, TESTMIC1-3. Remove before loading the real list (their borrowing
+       history and signatures must be deleted first: FKs are ON DELETE RESTRICT).
 4. [ ] Returnare.
 5. [ ] Istoric and Excel export.
 6. [ ] Echipamente, CSV import, QR labels.
@@ -56,6 +61,9 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
   `in_service` and the "damaged on return" filter in Istoric.
 - `model_availability` view gives per-model available counts for the dropdowns.
 - Teachers cannot view signature images, including their own; only the admin can.
+- One condition field per piece (not per line), pre-filled with the unit's
+  current_condition; suggestions offered via a datalist.
+- Optional "Observații" on the review screen go to borrowings.notes.
 - Admin screen "Profesori" (#/profesori): create account with a suggested starting
   password (shown once, for handing over), rename, set a new password,
   deactivate/reactivate. Deactivating also bans the auth user.
