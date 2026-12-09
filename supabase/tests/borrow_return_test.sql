@@ -72,7 +72,7 @@ insert into auth.users (email, raw_user_meta_data) values
 
 select t.ok((select count(*) = 4 from public.profiles), 'each auth user gets a profile');
 select t.ok((select full_name = 'Ana Popescu' and role = 'profesor' from public.profiles where email = 'ana@scoala.test'),
-            'profile takes the invited name and defaults to profesor');
+            'profile takes the given name and defaults to profesor');
 select t.ok((select full_name = 'fost@scoala.test' from public.profiles where email = 'fost@scoala.test'),
             'missing name falls back to the email');
 

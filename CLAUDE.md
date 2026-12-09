@@ -19,7 +19,8 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
   `search_path = ''`). Don't add direct write policies for teachers.
 - Never delete rows that have history; retire or deactivate instead.
 - Schema changes go in a new migration file; never edit one that has been applied
-  to the live project.
+  to the live project. When applying through the Supabase connector, rename the
+  file to the version the connector assigned, so the repo matches `list_migrations`.
 - Run `supabase/tests/run.sh` after any database change and extend the tests with it.
   It runs on plain Postgres via `supabase/tests/supabase_stub.sql`.
 - Run `tests/ui/smoke.mjs` after UI changes and add checks for new screens. It fakes
@@ -33,11 +34,12 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
 ## Build order and progress
 
 1. [x] Supabase schema, row-level security, borrow/return functions, sample seed — 2026-12-09.
-       Waiting on Andrei: create the Supabase project and apply the migrations (README),
-       and the real equipment list for the seed/import.
+       Applied to the live project via the Supabase connector (migration versions in
+       the filenames match the live project's history). Real equipment list still pending.
 2. [x] Login, role-based home, Schimbă parola, Profesori screen + admin-users Edge
-       Function — 2026-12-09. Waiting on Andrei: anon key in src/config.js, password
-       length 8, deploy the function (README).
+       Function (deployed, verify_jwt off) — 2026-12-09. Publishable key is in
+       src/config.js. Waiting on Andrei: sign-ups off + password length 8 in the
+       dashboard, his own admin account.
 3. [ ] Luare în inventar: cascading dropdowns, quantity, multiple lines, signature.
 4. [ ] Returnare.
 5. [ ] Istoric and Excel export.

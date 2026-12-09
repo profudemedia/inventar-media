@@ -21,7 +21,7 @@ create table public.profiles (
 );
 
 comment on table public.profiles is
-  'One row per login. Created automatically when the admin invites a user. Never deleted: deactivate instead, so history stays intact.';
+  'One row per login. Created automatically when the admin creates an account. Never deleted: deactivate instead, so history stays intact.';
 
 -- ---------------------------------------------------------------------------
 -- Equipment catalog
@@ -151,7 +151,7 @@ create trigger units_status_guard
   before insert or update of status on public.units
   for each row execute function public.units_status_guard();
 
--- Create a profile for every new auth user. The admin's invite passes
+-- Create a profile for every new auth user. The admin-users function passes
 -- full_name in the user metadata; role defaults to profesor.
 create function public.handle_new_user()
 returns trigger
