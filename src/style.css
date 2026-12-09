@@ -189,3 +189,44 @@ input[type='date'] { min-height: 3rem; }
 .media figcaption { color: var(--muted); font-size: 0.85rem; }
 .signature-img { display: block; width: 100%; max-width: 22rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .photo-img { display: block; max-width: 100%; max-height: 18rem; border-radius: 8px; }
+
+/* Echipamente */
+.toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
+.toolbar .button { flex: 1 1 auto; min-height: 2.75rem; }
+h2.spaced { margin-top: 1.25rem; }
+.category h2 { margin: 0; }
+.model { border-top: 1px solid var(--line); }
+.model summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; padding: 0.7rem 0; cursor: pointer; }
+.model-name { font-weight: 700; }
+.model-count { flex-basis: 100%; color: var(--muted); font-size: 0.9rem; }
+.model.retired .model-name { color: var(--muted); }
+.model-body { padding: 0 0 0.75rem 0.75rem; }
+.model-body .hint { margin: 0 0 0.25rem; }
+.units { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
+.unit-button {
+  display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 0.15rem 0.5rem;
+  width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: var(--bg); border: 1px solid transparent; border-radius: 8px; padding: 0.5rem 0.6rem;
+}
+.unit-button:hover { border-color: var(--line); }
+.unit-meta { grid-column: 1 / -1; color: var(--muted); font-size: 0.88rem; }
+.badge.status.disponibil { background: #e6f4ea; color: var(--ok); }
+.badge.status.imprumutat { background: var(--accent); color: var(--brand); }
+.badge.status.in_service { background: #fdecea; color: var(--error); }
+.badge.status.retras { background: #eee; color: var(--muted); }
+.unit.status-retras .code { opacity: 0.6; }
+
+.dialog { border: none; border-radius: var(--radius); padding: 1.25rem; width: min(32rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); }
+.dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+.dialog h2 { margin: 0; }
+
+/* Import */
+.table-wrap { overflow-x: auto; }
+table.preview { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+table.preview th, table.preview td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.preview th { color: var(--muted); font-weight: 600; }
+table.preview tr.bad td { background: #fdecea; }
+table.preview td.what { white-space: normal; min-width: 9rem; }
+table.preview tr.bad td.what { color: var(--error); font-weight: 600; }
+.mono { font-family: ui-monospace, monospace; }
+.error-text { color: var(--error); }

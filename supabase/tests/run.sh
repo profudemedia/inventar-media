@@ -22,7 +22,9 @@ for f in migrations/*.sql; do
 done
 "${PSQL[@]}" -q -f seed.sql
 
-"${PSQL[@]}" -f tests/borrow_return_test.sql 2>&1 | sed 's/^psql:[^ ]* NOTICE:  /  /'
-test "${PIPESTATUS[0]}" -eq 0
+for test in tests/borrow_return_test.sql tests/import_test.sql; do
+  "${PSQL[@]}" -f "$test" 2>&1 | sed 's/^psql:[^ ]* NOTICE:  /  /'
+  test "${PIPESTATUS[0]}" -eq 0
+done
 tests/concurrency_test.sh "${PSQL[@]}"
 echo "All tests passed."

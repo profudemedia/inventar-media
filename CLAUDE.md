@@ -42,7 +42,6 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
        dashboard, his own admin account.
 3. [x] Luare în inventar: cascading dropdowns, quantity, multiple lines, per-piece
        condition, review, signature canvas, upload + borrow_items — 2026-12-09.
-       #/imprumut?unitate=CODE preselects a unit (for the QR labels in step 6).
        Live DB holds TEST data: categories "... (TEST)", units TESTCAM1-3,
        TESTTRE1-3, TESTMIC1-3. Remove before loading the real list (their borrowing
        history and signatures must be deleted first: FKs are ON DELETE RESTRICT).
@@ -55,7 +54,14 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
        signature and damage photo (signed URLs, 1 h); Export Excel of the filtered
        rows as a real .xlsx built with fflate (src/xlsx.js) — 2026-12-09.
        History loads in pages of 1000 (PostgREST max rows), filtering is client-side.
-6. [ ] Echipamente, CSV import, QR labels.
+6. [x] Echipamente (admin) — 2026-12-09: items out now (mark returned on a teacher's
+       behalf), units in service (make available again), catalog with add/edit for
+       categories, models (optional code prefix, retire) and units (add several with
+       automatic numbering, edit code/serial/condition/status, delete only without
+       history). Import CSV at #/echipamente/import: preview with per-row problems,
+       then import_units saves the good rows in one transaction. Handles ";" or ","
+       separators, quoted fields, Windows-1250 files, and turns ş/ţ into ș/ț.
+       QR labels were dropped by Andrei (2026-12-09): do not add them.
 7. [~] GitHub Pages deployment and keep-alive job added 2026-12-09 (.github/workflows);
        weekly backup job still to do.
 8. [ ] Test on a phone with two teacher accounts at once.

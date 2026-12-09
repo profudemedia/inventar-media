@@ -97,18 +97,23 @@ const catalog = {
     { id: 4, name: 'Lumini', sort_order: 4 },
   ],
   models: [
-    { id: 10, category_id: 1, name: 'Sony FX30' },
-    { id: 11, category_id: 1, name: 'Canon R50' },
-    { id: 30, category_id: 3, name: 'Manfrotto 290' },
-    { id: 40, category_id: 4, name: 'Godox SL60W' },
+    { id: 10, category_id: 1, name: 'Sony FX30', code_prefix: 'SONCAM', notes: null, retired: false },
+    { id: 11, category_id: 1, name: 'Canon R50', code_prefix: null, notes: null, retired: false },
+    { id: 12, category_id: 1, name: 'Canon XA10', code_prefix: 'CANXA', notes: null, retired: true },
+    { id: 30, category_id: 3, name: 'Manfrotto 290', code_prefix: 'MANTRE', notes: 'cu cap fluid', retired: false },
+    { id: 40, category_id: 4, name: 'Godox SL60W', code_prefix: 'GODLUM', notes: null, retired: false },
   ],
   units: [
-    { id: 101, model_id: 10, inventory_code: 'SONCAM1', current_condition: 'bună' },
-    { id: 102, model_id: 10, inventory_code: 'SONCAM2', current_condition: null },
-    { id: 110, model_id: 10, inventory_code: 'SONCAM10', current_condition: 'ecran zgâriat' },
-    { id: 301, model_id: 30, inventory_code: 'MANTRE1', current_condition: 'bună' },
+    { id: 101, model_id: 10, inventory_code: 'SONCAM1', serial_number: '5012345', status: 'disponibil', current_condition: 'bună' },
+    { id: 102, model_id: 10, inventory_code: 'SONCAM2', serial_number: null, status: 'disponibil', current_condition: null },
+    { id: 110, model_id: 10, inventory_code: 'SONCAM10', serial_number: null, status: 'disponibil', current_condition: 'ecran zgâriat' },
+    { id: 301, model_id: 30, inventory_code: 'MANTRE1', serial_number: null, status: 'disponibil', current_condition: 'bună' },
+    { id: 302, model_id: 30, inventory_code: 'MANTRE2', serial_number: null, status: 'imprumutat', current_condition: 'bună' },
+    { id: 401, model_id: 40, inventory_code: 'GODLUM1', serial_number: null, status: 'in_service', current_condition: 'bec ars' },
   ],
 };
+const writes = []; // PATCH / POST / DELETE sent to tables
+const rpcCalls = {}; // name -> [bodies]
 const functionCalls = [];
 async function fakeSupabase(route) {
   const request = route.request();
@@ -144,6 +149,12 @@ async function fakeSupabase(route) {
     }
     return json(200, me?.role === 'admin' ? Object.values(people) : [me]);
   }
+  if (url.pathname === '/rest/v1/borrowing_items' && (url.searchParams.get('select') ?? '').includes('unit_id')) {
+    const offset = Number((request.headers().range ?? '0-').split('-')[0]);
+    return json(200, offset > 0 ? [] : [
+      { id: 55, unit_id: 302, condition_out: 'bună', borrowing: { created_at: '2026-12-08T08:00:00Z', teacher: { full_name: 'Ana Popescu' } } },
+    ]);
+  }
   if (url.pathname === '/rest/v1/borrowing_items' && (url.searchParams.get('select') ?? '').includes('returner')) {
     const me = whoFrom(request);
     if (me?.role !== 'admin') return json(200, []);
@@ -168,9 +179,27 @@ async function fakeSupabase(route) {
         borrowing: { id: 8, created_at: '2026-12-09T07:30:00Z', teacher_id: me.id } },
     ]);
   }
-  if (url.pathname === '/rest/v1/categories') return json(200, catalog.categories);
-  if (url.pathname === '/rest/v1/models') return json(200, catalog.models);
-  if (url.pathname === '/rest/v1/units') return json(200, catalog.units);
+  const table = url.pathname.match(/^\/rest\/v1\/(categories|models|units)$/)?.[1];
+  if (table && request.method() !== 'GET') {
+    writes.push({ method: request.method(), table, query: url.search, body });
+    if (table === 'units' && request.method() === 'DELETE' && url.searchParams.get('id') === 'eq.101') {
+      return json(409, { code: '23503', message: 'update or delete on table "units" violates foreign key constraint', details: null, hint: null });
+    }
+    return route.fulfill({ status: request.method() === 'POST' ? 201 : 204, headers: { 'access-control-allow-origin': '*' } });
+  }
+  if (table) {
+    // Honour the two filters the borrowing screen uses.
+    let rows = catalog[table];
+    if (url.searchParams.get('status') === 'eq.disponibil') rows = rows.filter((r) => r.status === 'disponibil');
+    if (url.searchParams.get('retired') === 'eq.false') rows = rows.filter((r) => !r.retired);
+    const offset = Number((request.headers().range ?? '0-').split('-')[0]);
+    return json(200, offset === 0 ? rows : []);
+  }
+  const rpc = url.pathname.match(/^\/rest\/v1\/rpc\/(import_units)$/)?.[1];
+  if (rpc) {
+    (rpcCalls[rpc] ??= []).push(body);
+    return json(200, { categories: 1, models: 2, units: body.p_rows.length });
+  }
   const upload = url.pathname.match(/^\/storage\/v1\/object\/(signatures|damage-photos)\/(.+)$/);
   if (upload) {
     const [, bucket, raw] = upload;
@@ -285,10 +314,7 @@ await check('the admin also sees Istoric, Echipamente and Profesori', async () =
   for (const t of ['Istoric', 'Echipamente', 'Profesori']) {
     if (!(await text()).includes(t)) throw new Error(`${t} missing`);
   }
-  await page.getByRole('link', { name: 'Echipamente', exact: true }).click();
-  await expectText('va fi disponibilă în curând');
-  await page.goto(`${SITE}#/`);
-  await expectText('Bună, Andrei!');
+
   await shot('3-home-admin');
 });
 
@@ -488,15 +514,6 @@ await check('Alt împrumut starts a fresh, empty borrowing', async () => {
   if (await page.getByLabel('Model').count()) throw new Error('old choices still there');
 });
 
-await check('a QR link (?unitate=SONCAM2) starts with that unit chosen', async () => {
-  await page.goto(`${SITE}#/imprumut?unitate=soncam2`);
-  await page.getByLabel('Nr. inventar').waitFor();
-  const chosen = await page.getByLabel('Nr. inventar').evaluate((el) => el.selectedOptions[0].textContent);
-  if (chosen !== 'SONCAM2') throw new Error(`chosen: ${chosen}`);
-  await page.goto(`${SITE}#/imprumut?unitate=NUEXISTA9`);
-  await expectText('Unitatea NUEXISTA9 nu este disponibilă acum.');
-});
-
 await check('Returnare lists the items out, grouped by borrowing, nothing ticked yet', async () => {
   await page.goto(`${SITE}#/`);
   await expectText('Bună, Ana!');
@@ -644,6 +661,127 @@ await check('Export Excel downloads a real .xlsx with the filtered rows', async 
   }
   if (!/<c r="A2" s="2"><v>[\d.]+<\/v><\/c>/.test(sheet)) throw new Error('date is not an Excel date');
   if (SHOTS) await file.saveAs(`${SHOTS}/istoric.xlsx`);
+});
+
+const dialog = () => page.locator('dialog[open]');
+const lastWrite = () => writes.at(-1);
+
+await check('Echipamente shows what is out and what is in service', async () => {
+  await page.goto(`${SITE}#/echipamente`);
+  await page.getByRole('heading', { name: 'Împrumutate acum (1)' }).waitFor();
+  await expectText('Manfrotto 290 · Ana Popescu');
+  await page.getByRole('heading', { name: 'În service (1)' }).waitFor();
+  await expectText('Stare: bec ars');
+  await shot('15-equipment-top');
+});
+
+await check('the admin marks an item returned on a teacher\'s behalf', async () => {
+  returnCalls.length = 0;
+  await page.getByRole('button', { name: 'Marchează returnat' }).click();
+  const d = dialog();
+  if ((await d.getByLabel('Starea la returnare').inputValue()) !== 'bună') throw new Error('condition not pre-filled');
+  await d.getByLabel('Are un defect (merge în service)').check();
+  await d.getByRole('button', { name: 'Marchează returnat' }).click();
+  await d.getByText('Descrieți pe scurt defectul').waitFor();
+  await d.getByLabel('Observații').fill('Picior blocat');
+  await d.getByRole('button', { name: 'Marchează returnat' }).click();
+  await expectText('MANTRE2 a fost marcat returnat.');
+  const line = returnCalls.at(-1).p_items[0];
+  if (line.borrowing_item_id !== 55 || !line.damaged || line.return_notes !== 'Picior blocat') throw new Error(JSON.stringify(line));
+});
+
+await check('a unit comes back from service', async () => {
+  await page.getByRole('button', { name: 'Disponibil din nou' }).click();
+  await dialog().getByLabel('Starea acum').fill('bec schimbat');
+  await dialog().getByRole('button', { name: 'Disponibil din nou' }).click();
+  await expectText('GODLUM1 este din nou disponibil.');
+  const w = lastWrite();
+  if (w.method !== 'PATCH' || w.table !== 'units' || w.query !== '?id=eq.401' || w.body.status !== 'disponibil' || w.body.current_condition !== 'bec schimbat') {
+    throw new Error(JSON.stringify(w));
+  }
+});
+
+await check('retired models are hidden until asked for', async () => {
+  if ((await text()).includes('Canon XA10')) throw new Error('retired model shown');
+  await page.getByLabel('Arată și ce este retras').check();
+  await expectText('Canon XA10');
+  await page.getByLabel('Arată și ce este retras').uncheck();
+});
+
+await check('+ Unități continues the numbering and previews the codes', async () => {
+  const sony = page.locator('details.model', { hasText: 'Sony FX30' });
+  await sony.locator('summary').click();
+  await sony.getByRole('button', { name: '+ Unități' }).click();
+  const d = dialog();
+  if ((await d.getByLabel('Începând cu numărul').inputValue()) !== '11') throw new Error('should continue after SONCAM10');
+  await d.getByLabel('Câte unități').fill('3');
+  await d.getByText('Se vor adăuga: SONCAM11, SONCAM12, SONCAM13').waitFor();
+  await shot('16-add-units');
+  await d.getByRole('button', { name: 'Salvează' }).click();
+  await expectText('3 unități au fost adăugate la Sony FX30.');
+  const w = lastWrite();
+  if (w.method !== 'POST' || JSON.stringify(w.body.map((u) => u.inventory_code)) !== '["SONCAM11","SONCAM12","SONCAM13"]') throw new Error(JSON.stringify(w));
+});
+
+await check('a new model: prefix is cleaned to capitals', async () => {
+  await page.getByRole('button', { name: '+ Model' }).first().click();
+  const d = dialog();
+  await d.getByLabel('Categorie').selectOption({ label: 'Lumini' });
+  await d.getByLabel('Nume model').fill('  Aputure   MC ');
+  await d.getByLabel('Prefix coduri (opțional)').fill('apu lum');
+  await d.getByRole('button', { name: 'Salvează' }).click();
+  await expectText('Modelul „Aputure MC” a fost adăugat.');
+  const w = lastWrite();
+  if (w.table !== 'models' || w.body.name !== 'Aputure MC' || w.body.code_prefix !== 'APULUM' || w.body.category_id !== 4) throw new Error(JSON.stringify(w));
+});
+
+await check('a unit with history cannot be deleted; the message says to retire it', async () => {
+  const sony = page.locator('details.model', { hasText: 'Sony FX30' });
+  if ((await sony.getAttribute('open')) === null) await sony.locator('summary').click();
+  await sony.locator('button.unit-button', { hasText: /^SONCAM1disponibil/ }).click();
+  const messages = [];
+  const onDialog = (d) => { messages.push(d.message()); d.accept(); };
+  page.on('dialog', onDialog);
+  await dialog().getByRole('button', { name: 'Șterge unitatea' }).click();
+  await page.waitForTimeout(300);
+  page.off('dialog', onDialog);
+  if (!messages.some((m) => m.includes('are istoric de împrumuturi'))) throw new Error(messages.join(' | '));
+  await dialog().getByRole('button', { name: 'Renunță' }).click();
+});
+
+await check('Import CSV previews every row and imports only the good ones', async () => {
+  await page.getByRole('link', { name: 'Import CSV' }).click();
+  await page.getByRole('heading', { name: 'Import CSV' }).waitFor();
+  await page.getByLabel('sau lipiți aici rândurile (din Excel sau dintr-un fișier)').fill([
+    'Categorie;Model;Nr. inventar;Serie;Stare',
+    'Drone;DJI Mini 4;djidro 1;SN1;',
+    'Drone;DJI Mini 4;DJIDRO2;;nouă',
+    'Camere video;Sony FX30;SONCAM1;;',
+    'Drone;DJI Mini 4;DJIDRO2;;',
+    ';Ceva;X1;;',
+    '"Lumini; mici";"Lampă ""LED""";LED1;;',
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Previzualizează' }).click();
+  await expectText('6 rânduri citite: 3 corecte, 3 cu probleme. Se vor crea 2 categorii noi și 2 modele noi.');
+  for (const t of ['codul există deja în aplicație', 'codul apare și pe rândul 3', 'lipsește categoria', 'se adaugă (categorie nouă, model nou)', 'Lampă "LED"']) await expectText(t);
+  await shot('17-import-preview');
+  await page.getByRole('button', { name: 'Importă cele 3 rânduri corecte (3 rămân pe dinafară)' }).click();
+  await expectText('Import reușit');
+  const rows = rpcCalls.import_units.at(-1).p_rows;
+  if (JSON.stringify(rows.map((r) => [r.rand, r.cod_inventar])) !== '[[2,"DJIDRO1"],[3,"DJIDRO2"],[7,"LED1"]]') throw new Error(JSON.stringify(rows));
+  if (rows[2].categorie !== 'Lumini; mici') throw new Error('quoted separator');
+});
+
+await check('a CSV saved by older Romanian Excel (Windows-1250) keeps its diacritics', async () => {
+  await page.goto(`${SITE}#/echipamente/import`);
+  await page.getByRole('heading', { name: 'Import CSV' }).waitFor();
+  // "Cameră;Trepied ușor;TRE9" in Windows-1250: ă = E3, ș = BA
+  const csv = 'categorie;model;cod_inventar\r\nCameră;Trepied ușor;TRE9\r\n';
+  const bytes = Buffer.from([...csv].map((c) => ({ 'ă': 0xE3, 'ș': 0xBA }[c] ?? c.charCodeAt(0))));
+  await page.getByLabel('Fișier CSV').setInputFiles({ name: 'lista.csv', mimeType: 'text/csv', buffer: bytes });
+  await expectText('Trepied ușor'); // ş (cedilla) from Windows-1250 becomes ș
+  await expectText('Cameră');
+  await expectText('1 rând citit: 1 corect. Se vor crea 1 categorie nouă și 1 model nou.');
 });
 
 await check('no JavaScript errors on any screen', async () => {
