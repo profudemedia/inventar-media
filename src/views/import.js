@@ -12,11 +12,24 @@ import { page, backLink } from './layout.js';
 // "1 rând", "2 rânduri", "20 de rânduri" (Romanian adds "de" from 20 on).
 function plural(n, one, many) {
   if (n === 1) return `1 ${one}`;
-  const de = n % 100 === 0 || n % 100 >= 20 ? 'de ' : '';
+  const de = n >= 20 && (n % 100 === 0 || n % 100 >= 20) ? 'de ' : '';
   return `${n} ${de}${many}`;
 }
 
-const fold = (s) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+// Same rule as app_private.fold_name in the database (keep the two in step):
+// ignore capitals, extra spaces and these diacritics.
+const FOLD_FROM = 'ăâîșşțţáàäéèëíìïóòöőúùüűçñĂÂÎȘŞȚŢÁÀÄÉÈËÍÌÏÓÒÖŐÚÙÜŰÇÑ';
+const FOLD_TO = 'aaissttaaaeeeiiioooouuuucnaaissttaaaeeeiiioooouuuucn';
+export function foldName(s) {
+  const spaced = (s ?? '').trim().replace(/\s+/g, ' ');
+  let out = '';
+  for (const c of spaced) {
+    const i = FOLD_FROM.indexOf(c);
+    out += i >= 0 ? FOLD_TO[i] : c;
+  }
+  return out.toLowerCase();
+}
+const fold = foldName;
 
 async function loadExisting() {
   const [categories, models, units] = await Promise.all([

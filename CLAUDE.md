@@ -62,6 +62,9 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
        then import_units saves the good rows in one transaction. Handles ";" or ","
        separators, quoted fields, Windows-1250 files, and turns ş/ţ into ș/ț.
        QR labels were dropped by Andrei (2026-12-09): do not add them.
+       Import matches category/model names ignoring capitals, diacritics and extra
+       spaces: app_private.fold_name in the database and foldName in
+       src/views/import.js share one character table (a UI test checks they agree).
 7. [~] GitHub Pages deployment and keep-alive job added 2026-12-09 (.github/workflows);
        weekly backup job still to do.
 8. [ ] Test on a phone with two teacher accounts at once.
