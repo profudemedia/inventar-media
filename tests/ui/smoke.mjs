@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { unzipSync, strFromU8 } from 'fflate';
 
 // require() so a globally installed Playwright is found through NODE_PATH.
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -59,6 +60,32 @@ const calls = [];
 const uploads = [];
 const borrowCalls = [];
 const returnCalls = [];
+
+// A 1x1 PNG served for signed image links.
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+// Istoric fixture: two borrowings of SONCAM1 (one returned defect by the admin
+// on Ștefan's behalf) and one MANTRE1 still out.
+const ana = { id: '00000000-0000-4000-8000-00000000000b', full_name: 'Ana Popescu' };
+const stefan = { id: '00000000-0000-4000-8000-00000000000c', full_name: 'Ștefan Ionescu' };
+const camere = { id: 1, name: 'Camere video' };
+const trepiede = { id: 3, name: 'Trepiede' };
+const history = [
+  { id: 13, condition_out: 'bună', condition_in: null, returned_at: null, damaged: false, return_notes: null, damage_photo_path: null,
+    unit: { id: 301, inventory_code: 'MANTRE1', status: 'imprumutat' }, model: { name: 'Manfrotto 290', category: trepiede },
+    borrowing: { id: 23, created_at: '2026-12-08T08:00:00Z', signature_path: `${ana.id}/c.png`, notes: null, teacher: ana },
+    returner: null },
+  { id: 12, condition_out: 'bună', condition_in: 'ecran crăpat', returned_at: '2026-12-06T12:00:00Z', damaged: true,
+    return_notes: 'A căzut.', damage_photo_path: `${stefan.id}/1-SONCAM1.jpg`,
+    unit: { id: 101, inventory_code: 'SONCAM1', status: 'in_service' }, model: { name: 'Sony FX30', category: camere },
+    borrowing: { id: 22, created_at: '2026-12-05T09:30:00Z', signature_path: `${stefan.id}/b.png`, notes: 'Serbare', teacher: stefan },
+    returner: { full_name: 'Andrei Admin' } },
+  { id: 11, condition_out: 'bună', condition_in: 'bună', returned_at: '2026-12-01T14:00:00Z', damaged: false, return_notes: null,
+    damage_photo_path: null,
+    unit: { id: 101, inventory_code: 'SONCAM1', status: 'in_service' }, model: { name: 'Sony FX30', category: camere },
+    borrowing: { id: 21, created_at: '2026-12-01T08:00:00Z', signature_path: `${ana.id}/a.png`, notes: null, teacher: ana },
+    returner: { full_name: 'Ana Popescu' } },
+];
 let borrowAnswer = null; // set to fake a database refusal
 
 // A small available catalog. Lumini has a model but no free units, so it
@@ -116,6 +143,18 @@ async function fakeSupabase(route) {
       return single ? json(200, row) : json(200, row ? [row] : []);
     }
     return json(200, me?.role === 'admin' ? Object.values(people) : [me]);
+  }
+  if (url.pathname === '/rest/v1/borrowing_items' && (url.searchParams.get('select') ?? '').includes('returner')) {
+    const me = whoFrom(request);
+    if (me?.role !== 'admin') return json(200, []);
+    const offset = Number((request.headers().range ?? '0-').split('-')[0]);
+    return json(200, offset === 0 ? history : []);
+  }
+  if (url.pathname.startsWith('/storage/v1/object/sign/')) {
+    if (request.method() === 'POST') {
+      return json(200, { signedURL: `${url.pathname.replace('/storage/v1', '')}?token=t` });
+    }
+    return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL, headers: { 'access-control-allow-origin': '*' } });
   }
   if (url.pathname === '/rest/v1/borrowing_items') {
     const me = whoFrom(request);
@@ -228,7 +267,7 @@ await check('a teacher who opens #/profesori is sent home', async () => {
   await expectText('Bună, Ana!');
 });
 
-await check('the borrow button opens Luare în inventar; Istoric is still to come', async () => {
+await check('the borrow button opens Luare în inventar', async () => {
   await page.getByRole('link', { name: /Luare în inventar/ }).click();
   await page.getByRole('heading', { name: 'Echipament 1' }).waitFor();
 });
@@ -246,7 +285,7 @@ await check('the admin also sees Istoric, Echipamente and Profesori', async () =
   for (const t of ['Istoric', 'Echipamente', 'Profesori']) {
     if (!(await text()).includes(t)) throw new Error(`${t} missing`);
   }
-  await page.getByRole('link', { name: 'Istoric' }).click();
+  await page.getByRole('link', { name: 'Echipamente', exact: true }).click();
   await expectText('va fi disponibilă în curând');
   await page.goto(`${SITE}#/`);
   await expectText('Bună, Andrei!');
@@ -398,6 +437,17 @@ await check('review shows the teacher, the date and every piece; confirm waits f
   if (!(await page.getByRole('button', { name: 'Confirmă împrumutul' }).isDisabled())) throw new Error('confirm enabled before signing');
   await sign();
   if (await page.getByRole('button', { name: 'Confirmă împrumutul' }).isDisabled()) throw new Error('confirm still disabled after signing');
+  // Rotating the phone (or a scrollbar appearing) must not wipe the signature.
+  await page.setViewportSize({ width: 360, height: 844 });
+  await page.waitForTimeout(200);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(200);
+  const inked = await page.locator('canvas.signature-canvas').evaluate((c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true;
+    return false;
+  });
+  if (!inked) throw new Error('signature wiped by a resize');
   await page.getByLabel('Observații (opțional)').fill('Pentru filmarea de la serbare');
   await shot('9-borrow-review');
 });
@@ -507,6 +557,93 @@ await check('returning uploads a compressed photo, then records both items in on
   await expectText('picior îndoit — trimis în service');
   await expectText('bună — din nou disponibil');
   await shot('12-return-done');
+});
+
+const groupTitles = () => page.locator('.history-group h2').allInnerTexts();
+const exportLabel = () => page.getByRole('button', { name: /^Export Excel/ }).innerText();
+
+await check('a teacher cannot open Istoric', async () => {
+  await page.goto(`${SITE}#/istoric`);
+  await page.waitForURL(/#\/$/);
+  await logout();
+});
+
+await check('Istoric by item groups every borrowing of a unit', async () => {
+  await login('andrei@scoala.test');
+  await expectText('Bună, Andrei!');
+  await page.getByRole('link', { name: 'Istoric' }).click();
+  await page.getByRole('heading', { name: 'Istoric' }).waitFor();
+  await expectText('3 înregistrări');
+  const titles = await groupTitles();
+  if (titles.join('|') !== 'MANTRE1 Manfrotto 290|SONCAM1 Sony FX30') throw new Error(`groups: ${titles}`);
+  await expectText('acum: în service');
+  if ((await exportLabel()) !== 'Export Excel (3 rânduri)') throw new Error(await exportLabel());
+  await shot('13-history-items');
+});
+
+await check('search, dates, category and the two checkboxes filter the list', async () => {
+  await page.getByLabel('Caută').fill('mantre');
+  if ((await groupTitles()).length !== 1) throw new Error('search by code');
+  await page.getByLabel('Caută').fill('');
+  await page.getByLabel('De la').fill('2026-12-04');
+  await expectText('2 înregistrări');
+  await page.getByLabel('De la').fill('');
+  await page.getByLabel('Categorie').selectOption({ label: 'Trepiede' });
+  await expectText('1 înregistrare');
+  await page.getByLabel('Categorie').selectOption({ label: 'Toate categoriile' });
+  await page.getByLabel('Doar ce este încă împrumutat').check();
+  if ((await groupTitles()).join() !== 'MANTRE1 Manfrotto 290') throw new Error('still out');
+  await page.getByLabel('Doar ce este încă împrumutat').uncheck();
+  await page.getByLabel('Doar ce a fost returnat cu defect').check();
+  await expectText('1 înregistrare');
+  if ((await exportLabel()) !== 'Export Excel (1 rând)') throw new Error(await exportLabel());
+  await page.getByLabel('Doar ce a fost returnat cu defect').uncheck();
+});
+
+await check('by teacher, with diacritic-insensitive search', async () => {
+  await page.getByRole('button', { name: 'Pe profesor' }).click();
+  const titles = await groupTitles();
+  if (titles.join('|') !== 'Ana Popescu|Ștefan Ionescu') throw new Error(`groups: ${titles}`);
+  await expectText('2 echipamente împrumutate · 1 încă la el/ea');
+  await page.getByLabel('Caută').fill('stefan');
+  if ((await groupTitles()).join() !== 'Ștefan Ionescu') throw new Error('stefan should find Ștefan');
+  await page.getByLabel('Caută').fill('');
+});
+
+await check('a record opens to show who returned it, the signature and the damage photo', async () => {
+  await page.getByRole('button', { name: 'Pe echipament' }).click();
+  const record = page.locator('details.record', { hasText: 'Ștefan Ionescu' });
+  await record.locator('summary').click();
+  await record.getByText('Andrei Admin').waitFor();
+  await record.getByText('A căzut.').waitFor();
+  const sig = record.getByRole('img', { name: 'Semnătura lui Ștefan Ionescu' });
+  const photo = record.getByRole('img', { name: 'Fotografie SONCAM1' });
+  await sig.waitFor();
+  await photo.waitFor();
+  for (const img of [sig, photo]) {
+    await page.waitForFunction((el) => el.complete && el.naturalWidth > 0, await img.elementHandle());
+  }
+  await shot('14-history-record');
+});
+
+await check('Export Excel downloads a real .xlsx with the filtered rows', async () => {
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /^Export Excel/ }).click(),
+  ]);
+  if (!/^istoric-inventar-media-\d{4}-\d{2}-\d{2}\.xlsx$/.test(file.suggestedFilename())) {
+    throw new Error(`name: ${file.suggestedFilename()}`);
+  }
+  const path = await file.path();
+  const zip = unzipSync(new Uint8Array(await readFile(path)));
+  const sheet = strFromU8(zip['xl/worksheets/sheet1.xml']);
+  const rows = sheet.match(/<row /g).length;
+  if (rows !== 4) throw new Error(`rows: ${rows}`);
+  for (const t of ['Data împrumutului', 'Ștefan Ionescu', 'ecran crăpat', 'SONCAM1', '>Da<']) {
+    if (!sheet.includes(t)) throw new Error(`missing ${t}`);
+  }
+  if (!/<c r="A2" s="2"><v>[\d.]+<\/v><\/c>/.test(sheet)) throw new Error('date is not an Excel date');
+  if (SHOTS) await file.saveAs(`${SHOTS}/istoric.xlsx`);
 });
 
 await check('no JavaScript errors on any screen', async () => {

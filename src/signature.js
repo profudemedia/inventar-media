@@ -10,18 +10,32 @@ export function signaturePad() {
   let last = null;
 
   // Match the canvas pixels to its size on screen (sharp on phones).
-  function resize() {
+  // keep: redraw what was signed, scaled to the new size (a scrollbar
+  // appearing or the phone rotating must not wipe a signature).
+  function resize({ keep = false } = {}) {
     const rect = canvas.getBoundingClientRect();
     if (!rect.width) return;
+    let copy = null;
+    if (keep && strokes > 0 && canvas.width && canvas.height) {
+      copy = document.createElement('canvas');
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      copy.getContext('2d').drawImage(canvas, 0, 0);
+    }
     const ratio = window.devicePixelRatio || 1;
     canvas.width = Math.round(rect.width * ratio);
     canvas.height = Math.round(rect.height * ratio);
+    if (copy) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(copy, 0, 0, canvas.width, canvas.height);
+    } else {
+      strokes = 0;
+    }
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.lineWidth = 2.5;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#111';
-    strokes = 0; // resizing wipes the drawing
   }
 
   const point = (event) => {
@@ -71,7 +85,9 @@ export function signaturePad() {
 
   // Size the canvas once it is on screen, and again if the phone is rotated.
   new ResizeObserver(() => {
-    if (canvas.width !== Math.round(canvas.getBoundingClientRect().width * (window.devicePixelRatio || 1))) resize();
+    if (canvas.width !== Math.round(canvas.getBoundingClientRect().width * (window.devicePixelRatio || 1))) {
+      resize({ keep: true });
+    }
   }).observe(canvas);
 
   return {
