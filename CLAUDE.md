@@ -80,6 +80,11 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
 - One condition field per piece (not per line), pre-filled with the unit's
   current_condition; suggestions offered via a datalist.
 - Optional "Observații" on the review screen go to borrowings.notes.
+- Andrei's equipment list (imported 2026-12-09) keeps the brand in `model` and the
+  product version in units.serial_number ("serie", e.g. Canon + "24-70 mm f/2.8").
+  The borrowing screen therefore shows the serie next to each code
+  ("C247-01 · 24-70 mm f/2.8") and after the model name in the review/done lists.
+  "+ Unități" numbering was deliberately left as is (no zero padding).
 - Excel export is written by src/xlsx.js (no SheetJS: its npm package is
   outdated and has known vulnerabilities).
 - The signature pad stores strokes as points relative to the box and redraws

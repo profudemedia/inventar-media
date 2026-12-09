@@ -48,6 +48,12 @@ function unitById(catalog, id) {
   return catalog.units.find((u) => u.id === id);
 }
 
+// "C247-01 · 24-70 mm f/2.8": the code plus the unit's serie, which tells
+// apart different products that share a model name (e.g. several Canon lenses).
+function unitLabel(unit) {
+  return unit.serial_number ? `${unit.inventory_code} · ${unit.serial_number}` : unit.inventory_code;
+}
+
 // Units chosen anywhere in this borrowing, except in one slot.
 function chosenElsewhere(state, exceptSlot) {
   const ids = new Set();
@@ -168,7 +174,7 @@ function slotFields(catalog, state, line, slot, j, rerender) {
   const suffix = line.slots.length > 1 ? ` — bucata ${j + 1}` : '';
 
   const unitSelect = select(`Nr. inventar${suffix}`, slot.unitId,
-    units.map((u) => [u.id, u.inventory_code]),
+    units.map((u) => [u.id, unitLabel(u)]),
     units.length ? '— alegeți codul de pe echipament —' : 'nu mai sunt unități libere',
     (value) => {
       slot.unitId = value;
@@ -219,12 +225,15 @@ function validate(state) {
 function chosenItems(catalog, state) {
   return state.lines.flatMap((line) => {
     const model = catalog.models.find((m) => m.id === line.modelId);
-    return line.slots.map((slot) => ({
-      unitId: slot.unitId,
-      code: unitById(catalog, slot.unitId).inventory_code,
-      model: model.name,
-      condition: slot.condition.trim(),
-    }));
+    return line.slots.map((slot) => {
+      const unit = unitById(catalog, slot.unitId);
+      return {
+        unitId: slot.unitId,
+        code: unit.inventory_code,
+        model: unit.serial_number ? `${model.name} ${unit.serial_number}` : model.name,
+        condition: slot.condition.trim(),
+      };
+    });
   });
 }
 

@@ -6,7 +6,7 @@ export async function loadAvailable() {
   const [categories, models, units] = await Promise.all([
     supabase.from('categories').select('id, name, sort_order').order('sort_order').order('name'),
     supabase.from('models').select('id, category_id, name').eq('retired', false).order('name'),
-    supabase.from('units').select('id, model_id, inventory_code, current_condition')
+    supabase.from('units').select('id, model_id, inventory_code, serial_number, current_condition')
       .eq('status', 'disponibil').order('inventory_code'),
   ]);
   const error = categories.error || models.error || units.error;
