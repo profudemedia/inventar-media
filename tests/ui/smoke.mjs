@@ -784,6 +784,32 @@ await check('a CSV saved by older Romanian Excel (Windows-1250) keeps its diacri
   await expectText('1 rând citit: 1 corect. Se vor crea 1 categorie nouă și 1 model nou.');
 });
 
+await check('import preview and database fold names with the same character table', async () => {
+  const js = await readFile(new URL('../../src/views/import.js', import.meta.url), 'utf8');
+  const migrations = new URL('../../supabase/migrations/', import.meta.url);
+  const { readdir } = await import('node:fs/promises');
+  const file = (await readdir(migrations)).filter((f) => f.endsWith('_import_name_matching.sql'))[0];
+  const sql = await readFile(new URL(file, migrations), 'utf8');
+  const from = js.match(/FOLD_FROM = '([^']+)'/)[1];
+  const to = js.match(/FOLD_TO = '([^']+)'/)[1];
+  // The two long strings in translate(...): characters to replace, and their replacements.
+  const [, sqlFrom, sqlTo] = sql.match(/'([^'\\]{40,})',\s*'([^']{40,})'/);
+  if (sqlFrom !== from || sqlTo !== to || from.length !== to.length) {
+    throw new Error('src/views/import.js and the migration fold names differently');
+  }
+});
+
+await check('the preview matches "CAMERE   VIDEO" to the existing "Camere video"', async () => {
+  await page.goto(`${SITE}#/echipamente`);
+  await page.getByRole('heading', { name: 'Catalog' }).waitFor();
+  await page.getByRole('link', { name: 'Import CSV' }).click();
+  await page.getByRole('heading', { name: 'Import CSV' }).waitFor();
+  await page.getByLabel('sau lipiți aici rândurile (din Excel sau dintr-un fișier)').fill(
+    'categorie;model;cod_inventar\nCAMERE   VIDEO;SONY fx30;SONCAM50\n');
+  await page.getByRole('button', { name: 'Previzualizează' }).click();
+  await expectText('1 rând citit: 1 corect. Se vor crea 0 categorii noi și 0 modele noi.');
+});
+
 await check('no JavaScript errors on any screen', async () => {
   if (errors.length) throw new Error(errors.join(' | '));
 });

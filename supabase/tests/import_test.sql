@@ -49,5 +49,27 @@ select t.ok((select code_prefix is null from public.models where name = 'Fără 
 select t.refused($q$insert into public.models (category_id, name, code_prefix) select id, 'Dublură', 'DJIDRO' from public.categories where name = 'Drone'$q$,
                  '%duplicate key%', 'a prefix is still unique');
 
+-- Names match ignoring capitals, diacritics and extra spaces (like the preview).
+select t.ok(public.import_units($j$[
+  {"rand": 2, "categorie": "  DRONÉ  ", "model": "dji   MINI 4", "cod_inventar": "DJIDRO3"},
+  {"rand": 3, "categorie": "Camere Video", "model": "sony fx30", "cod_inventar": "SONCAM20"}
+]$j$) = '{"categories": 0, "models": 0, "units": 2}'::jsonb,
+  'names match ignoring capitals and extra spaces');
+insert into public.categories (name) values ('Cameră video');
+select t.ok(public.import_units($j$[
+  {"rand": 2, "categorie": "Camera Video", "model": "Panasonic", "cod_inventar": "PAN1"},
+  {"rand": 3, "categorie": "CAMERĂ VIDEO", "model": "panasonic", "cod_inventar": "PAN2"}
+]$j$) = '{"categories": 0, "models": 1, "units": 2}'::jsonb,
+  '"Camera Video" goes into the existing "Cameră video" (diacritics ignored)');
+select t.ok((select c.name = 'Cameră video' from public.units u join public.models m on m.id = u.model_id
+             join public.categories c on c.id = m.category_id where u.inventory_code = 'PAN2'),
+            'both rows landed in "Cameră video"');
+
+reset role;
+select t.ok(app_private.fold_name('  Ștefan   ȚĂRUȘ ') = 'stefan tarus' and app_private.fold_name('şţ') = 'st',
+            'fold_name: comma and cedilla forms, capitals, spaces');
+set role authenticated;
+select t.refused($q$select app_private.fold_name('x')$q$, '%permission denied for schema app_private%',
+                 'logged-in users cannot call the private helper directly');
 reset role;
 \echo 'All import checks passed.'
