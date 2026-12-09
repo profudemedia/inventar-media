@@ -56,6 +56,31 @@ function whoFrom(request) {
 }
 
 const calls = [];
+const uploads = [];
+const borrowCalls = [];
+let borrowAnswer = null; // set to fake a database refusal
+
+// A small available catalog. Lumini has a model but no free units, so it
+// must not be offered; Canon has no free units either.
+const catalog = {
+  categories: [
+    { id: 1, name: 'Camere video', sort_order: 1 },
+    { id: 3, name: 'Trepiede', sort_order: 3 },
+    { id: 4, name: 'Lumini', sort_order: 4 },
+  ],
+  models: [
+    { id: 10, category_id: 1, name: 'Sony FX30' },
+    { id: 11, category_id: 1, name: 'Canon R50' },
+    { id: 30, category_id: 3, name: 'Manfrotto 290' },
+    { id: 40, category_id: 4, name: 'Godox SL60W' },
+  ],
+  units: [
+    { id: 101, model_id: 10, inventory_code: 'SONCAM1', current_condition: 'bună' },
+    { id: 102, model_id: 10, inventory_code: 'SONCAM2', current_condition: null },
+    { id: 110, model_id: 10, inventory_code: 'SONCAM10', current_condition: 'ecran zgâriat' },
+    { id: 301, model_id: 30, inventory_code: 'MANTRE1', current_condition: 'bună' },
+  ],
+};
 const functionCalls = [];
 async function fakeSupabase(route) {
   const request = route.request();
@@ -65,7 +90,8 @@ async function fakeSupabase(route) {
     headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' },
   });
   if (request.method() === 'OPTIONS') return json(200, {});
-  const body = request.postDataJSON?.() ?? null;
+  let body = null;
+  try { body = request.postDataJSON(); } catch { /* not JSON, e.g. a file upload */ }
   calls.push(`${request.method()} ${url.pathname}`);
 
   if (url.pathname === '/auth/v1/token') {
@@ -99,6 +125,19 @@ async function fakeSupabase(route) {
       { id: 2, condition_out: 'bună', unit: { inventory_code: 'MANTRE2' }, model: { name: 'Manfrotto 290' },
         borrowing: { created_at: '2026-12-08T09:15:00Z', teacher_id: me.id } },
     ]);
+  }
+  if (url.pathname === '/rest/v1/categories') return json(200, catalog.categories);
+  if (url.pathname === '/rest/v1/models') return json(200, catalog.models);
+  if (url.pathname === '/rest/v1/units') return json(200, catalog.units);
+  if (url.pathname.startsWith('/storage/v1/object/signatures/')) {
+    const path = decodeURIComponent(url.pathname.replace('/storage/v1/object/signatures/', ''));
+    uploads.push({ path, type: request.headers()['content-type'], bytes: request.postDataBuffer()?.length ?? 0 });
+    return json(200, { Key: `signatures/${path}`, Id: 'obj-1' });
+  }
+  if (url.pathname === '/rest/v1/rpc/borrow_items') {
+    borrowCalls.push(body);
+    if (borrowAnswer) return json(400, borrowAnswer);
+    return json(200, 42);
   }
   if (url.pathname === '/functions/v1/admin-users') {
     functionCalls.push(body);
@@ -179,8 +218,10 @@ await check('a teacher who opens #/profesori is sent home', async () => {
   await expectText('Bună, Ana!');
 });
 
-await check('the borrow button leads to its (placeholder) screen', async () => {
+await check('the borrow button opens Luare în inventar; Returnare is still to come', async () => {
   await page.getByRole('link', { name: /Luare în inventar/ }).click();
+  await page.getByRole('heading', { name: 'Echipament 1' }).waitFor();
+  await page.goto(`${SITE}#/returnare`);
   await expectText('va fi disponibilă în curând');
 });
 
@@ -275,6 +316,123 @@ await check('a teacher changes her own password', async () => {
   await expectText('Parola a fost schimbată.');
   if (!calls.includes('PUT /auth/v1/user')) throw new Error('password not sent to Supabase');
   await shot('6-change-password');
+});
+
+async function sign() {
+  const box = await page.locator('canvas.signature-canvas').boundingBox();
+  await page.mouse.move(box.x + 30, box.y + 120);
+  await page.mouse.down();
+  for (const [dx, dy] of [[60, -50], [120, 30], [180, -40], [240, 20]]) {
+    await page.mouse.move(box.x + dx, box.y + 100 + dy, { steps: 5 });
+  }
+  await page.mouse.up();
+}
+const optionsOf = (locator) => locator.locator('option').allTextContents();
+
+await check('Luare în inventar offers only categories and models with free units', async () => {
+  await page.goto(`${SITE}#/imprumut`);
+  await page.getByRole('heading', { name: 'Luare în inventar' }).waitFor();
+  const categories = await optionsOf(page.getByLabel('Categorie'));
+  if (categories.join('|') !== '— alegeți categoria —|Camere video|Trepiede') throw new Error(`categories: ${categories}`);
+  await page.getByLabel('Categorie').selectOption({ label: 'Camere video' });
+  const models = await optionsOf(page.getByLabel('Model'));
+  if (models.join('|') !== '— alegeți modelul —|Sony FX30 (3 disponibile)') throw new Error(`models: ${models}`);
+  await shot('7-borrow-start');
+});
+
+await check('quantity lists 1..available and adds one inventory-number dropdown per piece', async () => {
+  await page.getByLabel('Model').selectOption({ label: 'Sony FX30 (3 disponibile)' });
+  const quantities = await optionsOf(page.getByLabel('Cantitate'));
+  if (quantities.join('|') !== '1|2|3') throw new Error(`quantities: ${quantities}`);
+  await page.getByLabel('Cantitate').selectOption('2');
+  await page.getByLabel('Nr. inventar — bucata 1').waitFor();
+  const codes = await optionsOf(page.getByLabel('Nr. inventar — bucata 1'));
+  if (codes.slice(1).join('|') !== 'SONCAM1|SONCAM2|SONCAM10') throw new Error(`codes in natural order: ${codes}`);
+});
+
+await check('a chosen unit disappears from the other dropdowns; condition is pre-filled', async () => {
+  await page.getByLabel('Nr. inventar — bucata 1').selectOption({ label: 'SONCAM10' });
+  const condition = await page.getByLabel('Starea la preluare — bucata 1').inputValue();
+  if (condition !== 'ecran zgâriat') throw new Error(`condition: ${condition}`);
+  const codes = await optionsOf(page.getByLabel('Nr. inventar — bucata 2'));
+  if (codes.includes('SONCAM10')) throw new Error('SONCAM10 offered twice');
+});
+
+await check('Continuă refuses an unfinished line', async () => {
+  await page.getByRole('button', { name: 'Continuă' }).click();
+  await expectText('Echipamentul 1: alegeți numărul de inventar al fiecărei bucăți.');
+  await page.getByLabel('Nr. inventar — bucata 2').selectOption({ label: 'SONCAM2' });
+  await page.getByRole('button', { name: 'Continuă' }).click();
+  await expectText('Echipamentul 1: completați starea la preluare.');
+  await page.getByLabel('Starea la preluare — bucata 2').fill('bună, fără card');
+});
+
+await check('a second line: Camere video now shows only the units left', async () => {
+  await page.getByRole('button', { name: '+ Adaugă alt echipament' }).click();
+  await page.getByRole('heading', { name: 'Echipament 2' }).waitFor();
+  await page.getByLabel('Categorie').nth(1).selectOption({ label: 'Camere video' });
+  const models = await optionsOf(page.getByLabel('Model').nth(1));
+  if (!models.includes('Sony FX30 (1 disponibil)')) throw new Error(`models: ${models}`);
+  await page.getByLabel('Categorie').nth(1).selectOption({ label: 'Trepiede' });
+  await page.getByLabel('Model').nth(1).selectOption({ label: 'Manfrotto 290 (1 disponibil)' });
+  await page.getByLabel('Nr. inventar').nth(2).selectOption({ label: 'MANTRE1' });
+  await shot('8-borrow-two-lines');
+});
+
+await check('review shows the teacher, the date and every piece; confirm waits for a signature', async () => {
+  await page.getByRole('button', { name: 'Continuă' }).click();
+  await page.getByRole('heading', { name: 'Verificați înainte de semnare' }).waitFor();
+  for (const t of ['Ana Popescu', 'SONCAM10', 'SONCAM2', 'MANTRE1', 'Stare: bună, fără card', 'Data și ora']) await expectText(t);
+  if (!(await page.getByRole('button', { name: 'Confirmă împrumutul' }).isDisabled())) throw new Error('confirm enabled before signing');
+  await sign();
+  if (await page.getByRole('button', { name: 'Confirmă împrumutul' }).isDisabled()) throw new Error('confirm still disabled after signing');
+  await page.getByLabel('Observații (opțional)').fill('Pentru filmarea de la serbare');
+  await shot('9-borrow-review');
+});
+
+await check('a refusal from the database is shown with a way to reload', async () => {
+  borrowAnswer = { code: 'P0001', message: 'Nu mai sunt disponibile: SONCAM2. Reîncărcați pagina și alegeți din nou.', details: null, hint: null };
+  await page.getByRole('button', { name: 'Confirmă împrumutul' }).click();
+  await expectText('Nu mai sunt disponibile: SONCAM2.');
+  await page.getByRole('button', { name: 'Reîncarcă lista de echipamente' }).waitFor();
+  borrowAnswer = null;
+});
+
+await check('confirming uploads the signature, then records the borrowing', async () => {
+  uploads.length = 0;
+  borrowCalls.length = 0;
+  await page.getByRole('button', { name: 'Confirmă împrumutul' }).click();
+  await expectText('Împrumut înregistrat');
+  const up = uploads.at(-1);
+  if (!up || !up.path.startsWith(`${people['ana@scoala.test'].id}/`) || !up.path.endsWith('.png') || up.bytes < 500) {
+    throw new Error(`upload: ${JSON.stringify(up)}`);
+  }
+  const call = borrowCalls.at(-1);
+  const sent = JSON.stringify(call.p_items);
+  const expected = JSON.stringify([
+    { unit_id: 110, condition_out: 'ecran zgâriat' },
+    { unit_id: 102, condition_out: 'bună, fără card' },
+    { unit_id: 301, condition_out: 'bună' },
+  ]);
+  if (sent !== expected) throw new Error(`items: ${sent}`);
+  if (call.p_signature_path !== up.path) throw new Error('signature path differs from the upload');
+  if (call.p_notes !== 'Pentru filmarea de la serbare') throw new Error(`notes: ${call.p_notes}`);
+  await shot('10-borrow-done');
+});
+
+await check('Alt împrumut starts a fresh, empty borrowing', async () => {
+  await page.getByRole('link', { name: 'Alt împrumut' }).click();
+  await page.getByRole('heading', { name: 'Echipament 1' }).waitFor();
+  if (await page.getByLabel('Model').count()) throw new Error('old choices still there');
+});
+
+await check('a QR link (?unitate=SONCAM2) starts with that unit chosen', async () => {
+  await page.goto(`${SITE}#/imprumut?unitate=soncam2`);
+  await page.getByLabel('Nr. inventar').waitFor();
+  const chosen = await page.getByLabel('Nr. inventar').evaluate((el) => el.selectedOptions[0].textContent);
+  if (chosen !== 'SONCAM2') throw new Error(`chosen: ${chosen}`);
+  await page.goto(`${SITE}#/imprumut?unitate=NUEXISTA9`);
+  await expectText('Unitatea NUEXISTA9 nu este disponibilă acum.');
 });
 
 await check('no JavaScript errors on any screen', async () => {

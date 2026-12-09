@@ -6,11 +6,12 @@ import { changePasswordView } from './views/change-password.js';
 import { homeView } from './views/home.js';
 import { teachersView } from './views/teachers.js';
 import { placeholder } from './views/placeholder.js';
+import { borrowView } from './views/borrow.js';
 
 route('/autentificare', loginView, 'public');
 route('/', homeView);
 route('/parola', changePasswordView);
-route('/imprumut', placeholder('Luare în inventar'));
+route('/imprumut', borrowView);
 route('/returnare', placeholder('Returnare'));
 route('/istoric', placeholder('Istoric'), 'admin');
 route('/echipamente', placeholder('Echipamente'), 'admin');
