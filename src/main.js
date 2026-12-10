@@ -16,8 +16,8 @@ route('/', homeView);
 route('/parola', changePasswordView);
 route('/imprumut', borrowView);
 route('/returnare', returnView);
-route('/istoric', historyView, 'admin');
-route('/echipamente', equipmentView, 'admin');
+route('/istoric', historyView, 'view');
+route('/echipamente', equipmentView, 'view');
 route('/echipamente/import', importView, 'admin');
 route('/profesori', teachersView, 'admin');
 

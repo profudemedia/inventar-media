@@ -4,7 +4,7 @@ import { dbErrorMessage } from '../errors.js';
 import { formDialog } from '../dialog.js';
 import { page, backLink } from './layout.js';
 
-// Echipamente (admin only).
+// Echipamente (admin; the observator role sees the same screen read-only).
 //   - "De rezolvat": what is out right now (mark returned on a teacher's
 //     behalf) and what is in service (make available again).
 //   - The catalog: categories -> models -> units, with add / edit / retire.
@@ -41,7 +41,12 @@ async function load() {
   return { categories, models, units, out, openByUnit };
 }
 
+// Whether the person on this screen may change things (admin) or only look
+// (observator). The database enforces the same rule.
+let canEdit = false;
+
 export async function equipmentView({ profile }) {
+  canEdit = profile.role === 'admin';
   const root = h('div', {});
   const state = { search: '', showRetired: false };
 
@@ -78,14 +83,16 @@ function render(root, data, state, refresh, note) {
 
   drawCatalog();
   root.replaceChildren(
-    h('div', { class: 'toolbar' },
-      h('button', { type: 'button', class: 'button', onclick: () => addCategory(refresh) }, '+ Categorie'),
-      h('button', {
-        type: 'button', class: 'button', disabled: data.categories.length === 0,
-        onclick: () => addModel(data, null, refresh),
-      }, '+ Model'),
-      h('a', { class: 'button', href: '#/echipamente/import' }, 'Import CSV'),
-    ),
+    canEdit
+      ? h('div', { class: 'toolbar' },
+          h('button', { type: 'button', class: 'button', onclick: () => addCategory(refresh) }, '+ Categorie'),
+          h('button', {
+            type: 'button', class: 'button', disabled: data.categories.length === 0,
+            onclick: () => addModel(data, null, refresh),
+          }, '+ Model'),
+          h('a', { class: 'button', href: '#/echipamente/import' }, 'Import CSV'),
+        )
+      : h('p', { class: 'hint' }, 'Doar vizualizare: modificările le face administratorul.'),
     status,
     attention(data, refresh),
     h('section', { class: 'card stack' },
@@ -116,9 +123,12 @@ function attention(data, refresh) {
           return h('li', {},
             h('span', { class: 'code' }, u.inventory_code),
             h('span', { class: 'item-name' }, `${model(u.model_id).name} · ${o.borrowing.teacher.full_name}`),
-            h('span', { class: 'item-date' }, `din ${formatDate(o.borrowing.created_at)} · `,
-              h('button', { type: 'button', class: 'link-button', onclick: () => returnForTeacher(o, u, refresh) },
-                'Marchează returnat')),
+            h('span', { class: 'item-date' }, `din ${formatDate(o.borrowing.created_at)}`,
+              canEdit ? ' · ' : null,
+              canEdit
+                ? h('button', { type: 'button', class: 'link-button', onclick: () => returnForTeacher(o, u, refresh) },
+                    'Marchează returnat')
+                : null),
           );
         })),
     h('h2', { class: 'spaced' }, `În service (${inService.length})`),
@@ -127,9 +137,12 @@ function attention(data, refresh) {
       : h('ul', { class: 'items' }, inService.map((u) => h('li', {},
           h('span', { class: 'code' }, u.inventory_code),
           h('span', { class: 'item-name' }, model(u.model_id).name),
-          h('span', { class: 'item-date' }, `Stare: ${u.current_condition ?? '—'} · `,
-            h('button', { type: 'button', class: 'link-button', onclick: () => backFromService(u, refresh) },
-              'Disponibil din nou')),
+          h('span', { class: 'item-date' }, `Stare: ${u.current_condition ?? '—'}`,
+            canEdit ? ' · ' : null,
+            canEdit
+              ? h('button', { type: 'button', class: 'link-button', onclick: () => backFromService(u, refresh) },
+                  'Disponibil din nou')
+              : null),
         ))),
   );
 }
@@ -198,10 +211,12 @@ function catalogView(data, state, refresh, status) {
     return h('section', { class: 'card category' },
       h('div', { class: 'line-head' },
         h('h2', {}, c.name),
-        h('span', { class: 'row-actions' },
-          h('button', { type: 'button', class: 'link-button', onclick: () => editCategory(c, data, refresh) }, 'Editează'),
-          h('button', { type: 'button', class: 'link-button', onclick: () => addModel(data, c.id, refresh) }, '+ Model'),
-        ),
+        canEdit
+          ? h('span', { class: 'row-actions' },
+              h('button', { type: 'button', class: 'link-button', onclick: () => editCategory(c, data, refresh) }, 'Editează'),
+              h('button', { type: 'button', class: 'link-button', onclick: () => addModel(data, c.id, refresh) }, '+ Model'),
+            )
+          : null,
       ),
       models.length === 0
         ? h('p', { class: 'empty' }, 'Niciun model în această categorie.')
@@ -229,10 +244,12 @@ function modelBlock({ model, units, all }, data, refresh, open) {
       h('p', { class: 'hint' },
         model.code_prefix ? `Prefix coduri: ${model.code_prefix}` : 'Fără prefix de cod',
         model.notes ? ` · ${model.notes}` : ''),
-      h('div', { class: 'row-actions' },
-        h('button', { type: 'button', class: 'link-button', onclick: () => addUnits(model, data, refresh) }, '+ Unități'),
-        h('button', { type: 'button', class: 'link-button', onclick: () => editModel(model, data, refresh) }, 'Editează modelul'),
-      ),
+      canEdit
+        ? h('div', { class: 'row-actions' },
+            h('button', { type: 'button', class: 'link-button', onclick: () => addUnits(model, data, refresh) }, '+ Unități'),
+            h('button', { type: 'button', class: 'link-button', onclick: () => editModel(model, data, refresh) }, 'Editează modelul'),
+          )
+        : null,
       units.length === 0
         ? h('p', { class: 'empty' }, 'Nicio unitate.')
         : h('ul', { class: 'units' }, units.map((u) => unitRow(u, data, refresh))),
@@ -243,7 +260,10 @@ function modelBlock({ model, units, all }, data, refresh, open) {
 function unitRow(u, data, refresh) {
   const open = data.openByUnit.get(u.id);
   return h('li', { class: `unit status-${u.status}` },
-    h('button', { type: 'button', class: 'unit-button', onclick: () => editUnit(u, data, refresh) },
+    h(canEdit ? 'button' : 'div', {
+      type: canEdit ? 'button' : null, class: `unit-button${canEdit ? '' : ' readonly'}`,
+      onclick: canEdit ? () => editUnit(u, data, refresh) : null,
+    },
       h('span', { class: 'code' }, u.inventory_code),
       h('span', { class: `badge status ${u.status}` }, STATUS[u.status]),
       h('span', { class: 'unit-meta' },

@@ -16,11 +16,16 @@ export async function homeView({ profile }) {
       h('span', { class: 'action-sub' }, 'Predă echipamentele înapoi')),
   );
 
-  const admin = isAdmin
-    ? h('nav', { class: 'actions admin', 'aria-label': 'Administrare' },
+  // The admin and the observator (view only) see Istoric and Echipamente;
+  // only the admin manages accounts.
+  const canView = isAdmin || profile.role === 'observator';
+  const admin = canView
+    ? h('nav', { class: `actions admin${isAdmin ? '' : ' two'}`, 'aria-label': 'Administrare' },
         h('a', { class: 'action small', href: '#/istoric' }, h('span', { class: 'action-title' }, 'Istoric')),
         h('a', { class: 'action small', href: '#/echipamente' }, h('span', { class: 'action-title' }, 'Echipamente')),
-        h('a', { class: 'action small', href: '#/profesori' }, h('span', { class: 'action-title' }, 'Profesori')),
+        isAdmin
+          ? h('a', { class: 'action small', href: '#/profesori' }, h('span', { class: 'action-title' }, 'Profesori'))
+          : null,
       )
     : null;
 
