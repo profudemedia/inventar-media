@@ -5,7 +5,8 @@ import { currentProfile, loadProfile, signOut } from './auth.js';
 //   #/autentificare, #/profesori, #/parola ...
 const routes = new Map();
 
-// access: 'public' (no login), 'user' (active profile), 'admin' (active admin profile).
+// access: 'public' (no login), 'user' (active profile), 'view' (admin or observator:
+// read-only screens), 'admin' (active admin profile).
 export function route(path, view, access = 'user') {
   routes.set(path, { view, access });
 }
@@ -45,6 +46,7 @@ export async function render() {
       return navigate('/autentificare?motiv=inactiv');
     }
     if (entry.access === 'admin' && profile.role !== 'admin') return navigate('/');
+    if (entry.access === 'view' && !['admin', 'observator'].includes(profile.role)) return navigate('/');
   }
 
   const view = await entry.view({ params, profile, navigate });

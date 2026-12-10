@@ -69,6 +69,7 @@ button:disabled { opacity: 0.6; cursor: wait; }
 
 .actions { display: grid; gap: 0.75rem; margin-bottom: 1rem; }
 .actions.admin { grid-template-columns: repeat(3, 1fr); }
+.actions.admin.two { grid-template-columns: repeat(2, 1fr); }
 .action {
   display: flex; flex-direction: column; justify-content: center; gap: 0.15rem;
   min-height: 5.5rem; padding: 1rem 1.25rem; border-radius: var(--radius);
@@ -209,6 +210,8 @@ h2.spaced { margin-top: 1.25rem; }
   background: var(--bg); border: 1px solid transparent; border-radius: 8px; padding: 0.5rem 0.6rem;
 }
 .unit-button:hover { border-color: var(--line); }
+.unit-button.readonly { cursor: default; }
+.unit-button.readonly:hover { border-color: transparent; }
 .unit-meta { grid-column: 1 / -1; color: var(--muted); font-size: 0.88rem; }
 .badge.status.disponibil { background: #e6f4ea; color: var(--ok); }
 .badge.status.imprumutat { background: var(--accent); color: var(--brand); }

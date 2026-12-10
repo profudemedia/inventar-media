@@ -99,4 +99,12 @@ read it before starting a step. UI text is Romanian; code, comments and commits 
   password (shown once, for handing over), rename, set a new password,
   deactivate/reactivate. Deactivating also bans the auth user.
 - Teachers can't sign themselves up: sign-ups are off; only the admin creates accounts.
+- Third role "observator" (2026-12-10, Andrei's request): sees Istoric and
+  Echipamente read-only (all borrowings, names, signatures, photos) and borrows /
+  returns like a teacher; cannot change anything. DB: can_view_all() in the read
+  policies; every write still checks is_admin(). App: route access 'view',
+  Echipamente hides edit actions for non-admins, Profesori has
+  "Acces vizualizare" / "Fă-l profesor" to assign it.
+- This repo is public: never write real people's emails or names into it
+  (who has which role lives only in the database).
 - Project: ref `cpxtdhddaimzvjrzxbqd`, region `eu-west-1`.

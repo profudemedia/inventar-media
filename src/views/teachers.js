@@ -137,6 +137,23 @@ function personRow(person, me, { refresh, status, handover }) {
     showHandover(handover, `Parolă nouă: ${person.full_name}`, person.email, chosen);
   };
 
+  // Teacher <-> observator (sees Istoric and Echipamente, changes nothing).
+  // Admin accounts are not switched from here.
+  const toggleViewer = async (event) => {
+    const next = person.role === 'observator' ? 'profesor' : 'observator';
+    const question = next === 'observator'
+      ? `${person.full_name} va putea vedea Istoricul și Echipamentele (fără să modifice nimic). Continuați?`
+      : `${person.full_name} nu va mai vedea Istoricul și Echipamentele. Continuați?`;
+    if (!confirm(question)) return;
+    event.currentTarget.disabled = true;
+    const { error } = await supabase.from('profiles').update({ role: next }).eq('id', person.id);
+    if (error) return message(status, dbErrorMessage(error));
+    message(status, next === 'observator'
+      ? `${person.full_name} poate vedea acum Istoricul și Echipamentele.`
+      : `${person.full_name} are din nou drepturi de profesor.`, 'ok');
+    await refresh();
+  };
+
   const rename = async (event) => {
     const next = prompt('Numele complet:', person.full_name)?.trim().replace(/\s+/g, ' ');
     if (!next || next === person.full_name) return;
@@ -150,12 +167,17 @@ function personRow(person, me, { refresh, status, handover }) {
     h('div', { class: 'person' },
       h('span', { class: 'person-name' }, person.full_name),
       person.role === 'admin' ? h('span', { class: 'badge' }, 'admin') : null,
+      person.role === 'observator' ? h('span', { class: 'badge' }, 'doar vizualizare') : null,
       person.active ? null : h('span', { class: 'badge muted' }, 'dezactivat'),
       h('span', { class: 'person-email' }, person.email),
     ),
     h('div', { class: 'row-actions' },
       h('button', { class: 'link-button', onclick: rename }, 'Redenumește'),
       person.active && !isMe ? h('button', { class: 'link-button', onclick: newPassword }, 'Parolă nouă') : null,
+      person.active && person.role !== 'admin'
+        ? h('button', { class: 'link-button', onclick: toggleViewer },
+            person.role === 'observator' ? 'Fă-l profesor' : 'Acces vizualizare')
+        : null,
       isMe ? null : person.active
         ? h('button', { class: 'link-button danger', onclick: setActive(false) }, 'Dezactivează')
         : h('button', { class: 'link-button', onclick: setActive(true) }, 'Reactivează'),

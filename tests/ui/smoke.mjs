@@ -21,6 +21,7 @@ const people = {
   'ana@scoala.test':    { id: '00000000-0000-4000-8000-00000000000b', full_name: 'Ana Popescu',    role: 'profesor', active: true },
   'andrei@scoala.test': { id: '00000000-0000-4000-8000-00000000000a', full_name: 'Andrei Admin',   role: 'admin',    active: true },
   'fost@scoala.test':   { id: '00000000-0000-4000-8000-00000000000f', full_name: 'Fost Profesor',  role: 'profesor', active: false },
+  'dana@scoala.test':  { id: '00000000-0000-4000-8000-0000000000d1', full_name: 'Dana Observator', role: 'observator', active: true },
 };
 for (const [email, p] of Object.entries(people)) p.email = email;
 
@@ -114,6 +115,7 @@ const catalog = {
   ],
 };
 const writes = []; // PATCH / POST / DELETE sent to tables
+const profileWrites = [];
 const rpcCalls = {}; // name -> [bodies]
 const functionCalls = [];
 async function fakeSupabase(route) {
@@ -141,6 +143,10 @@ async function fakeSupabase(route) {
   }
   if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
 
+  if (url.pathname === '/rest/v1/profiles' && request.method() === 'PATCH') {
+    profileWrites.push({ query: url.search, body });
+    return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+  }
   if (url.pathname === '/rest/v1/profiles') {
     const me = whoFrom(request);
     const single = (request.headers().accept ?? '').includes('vnd.pgrst.object');
@@ -148,7 +154,7 @@ async function fakeSupabase(route) {
       const row = Object.values(people).find((p) => `eq.${p.id}` === url.searchParams.get('id'));
       return single ? json(200, row) : json(200, row ? [row] : []);
     }
-    return json(200, me?.role === 'admin' ? Object.values(people) : [me]);
+    return json(200, ['admin', 'observator'].includes(me?.role) ? Object.values(people) : [me]);
   }
   if (url.pathname === '/rest/v1/borrowing_items' && (url.searchParams.get('select') ?? '').includes('unit_id')) {
     const offset = Number((request.headers().range ?? '0-').split('-')[0]);
@@ -158,7 +164,7 @@ async function fakeSupabase(route) {
   }
   if (url.pathname === '/rest/v1/borrowing_items' && (url.searchParams.get('select') ?? '').includes('returner')) {
     const me = whoFrom(request);
-    if (me?.role !== 'admin') return json(200, []);
+    if (!['admin', 'observator'].includes(me?.role)) return json(200, []);
     const offset = Number((request.headers().range ?? '0-').split('-')[0]);
     return json(200, offset === 0 ? history : []);
   }
@@ -850,6 +856,60 @@ await check('the preview matches "CAMERE   VIDEO" to the existing "Camere video"
     'categorie;model;cod_inventar\nCAMERE   VIDEO;SONY fx30;SONCAM50\n');
   await page.getByRole('button', { name: 'Previzualizează' }).click();
   await expectText('1 rând citit: 1 corect. Se vor crea 0 categorii noi și 0 modele noi.');
+});
+
+await check('the admin gives a teacher view access from Profesori', async () => {
+  await page.goto(`${SITE}#/profesori`);
+  await page.getByRole('heading', { name: 'Profesori' }).waitFor();
+  await expectText('doar vizualizare'); // the test observator's badge
+  if (await page.locator('li', { hasText: 'Andrei Admin' }).getByRole('button', { name: 'Acces vizualizare' }).count()) {
+    throw new Error('admin accounts must not be switched');
+  }
+  page.once('dialog', (d) => d.accept());
+  await page.locator('li', { hasText: 'Ana Popescu' }).getByRole('button', { name: 'Acces vizualizare' }).click();
+  await expectText('Ana Popescu poate vedea acum Istoricul și Echipamentele.');
+  const w = profileWrites.at(-1);
+  if (!w || w.body.role !== 'observator' || w.query !== `?id=eq.${people['ana@scoala.test'].id}`) throw new Error(JSON.stringify(w));
+  page.once('dialog', (d) => d.accept());
+  await page.locator('li', { hasText: 'Dana Observator' }).getByRole('button', { name: 'Fă-l profesor' }).click();
+  await expectText('Dana Observator are din nou drepturi de profesor.');
+  if (profileWrites.at(-1).body.role !== 'profesor') throw new Error('role back to profesor not sent');
+  await logout();
+});
+
+await check('an observator sees Istoric and Echipamente, but not Profesori', async () => {
+  await login('dana@scoala.test');
+  await expectText('Bună, Dana!');
+  const t = await text();
+  if (!t.includes('Istoric') || !t.includes('Echipamente')) throw new Error('view buttons missing');
+  if (t.includes('Profesori')) throw new Error('Profesori shown to an observator');
+  for (const path of ['profesori', 'echipamente/import']) {
+    await page.goto(`${SITE}#/${path}`);
+    await page.waitForURL(/#\/$/);
+  }
+  await shot('18-observator-home');
+});
+
+await check('Echipamente is read-only for an observator', async () => {
+  await page.goto(`${SITE}#/echipamente`);
+  await page.getByRole('heading', { name: 'Catalog' }).waitFor();
+  await expectText('Doar vizualizare: modificările le face administratorul.');
+  await expectText('Manfrotto 290 · Ana Popescu');
+  for (const name of ['+ Categorie', '+ Model', 'Marchează returnat', 'Disponibil din nou', 'Editează', '+ Unități', 'Editează modelul']) {
+    if (await page.getByRole('button', { name, exact: true }).count()) throw new Error(`"${name}" shown to an observator`);
+  }
+  if (await page.getByRole('link', { name: 'Import CSV' }).count()) throw new Error('Import shown to an observator');
+  if (await page.locator('button.unit-button').count()) throw new Error('units are clickable for an observator');
+  await shot('19-observator-equipment');
+});
+
+await check('Istoric works for an observator, with signatures', async () => {
+  await page.goto(`${SITE}#/istoric`);
+  await expectText('3 înregistrări');
+  const record = page.locator('details.record', { hasText: 'Ștefan Ionescu' });
+  await record.locator('summary').click();
+  await record.getByRole('img', { name: 'Semnătura lui Ștefan Ionescu' }).waitFor();
+  await logout();
 });
 
 await check('no JavaScript errors on any screen', async () => {
